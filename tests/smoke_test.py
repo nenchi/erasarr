@@ -64,22 +64,30 @@ sonarr_series = {1: {"id": 1, "title": "Show A", "tvdbId": 100, "tags": [], "sea
                  4: {"id": 4, "title": "Show D", "tvdbId": 400, "tags": [8], "seasons": [{"seasonNumber": 1, "monitored": True}]},
                  5: {"id": 5, "title": "Show E", "tvdbId": 500, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]},
                  6: {"id": 6, "title": "Show F", "tvdbId": 600, "tags": [7], "status": "continuing",
-                     "seasons": [{"seasonNumber": 1, "monitored": True}]}}
+                     "seasons": [{"seasonNumber": 1, "monitored": True}]},
+                 7: {"id": 7, "title": "You", "tvdbId": 700, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]},
+                 8: {"id": 8, "title": "Show H", "tvdbId": 800, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]},
+                 9: {"id": 9, "title": "Show I", "tvdbId": 900, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]}}
 sonarr_episodes = {e["id"]: e for e in [episode(100 + n, 1, 1, n) for n in range(1, 6)] + [episode(201, 2, 1, 1), episode(301, 3, 1, 1)]
-                   + [episode(400 + n, 4, 1, n) for n in range(1, 4)] + [episode(501, 5, 1, 1), episode(601, 6, 1, 1)]}
+                   + [episode(400 + n, 4, 1, n) for n in range(1, 4)] + [episode(501, 5, 1, 1), episode(601, 6, 1, 1)]
+                   + [episode(701, 7, 1, 1)] + [episode(800 + n, 8, 1, n) for n in range(1, 5)] + [episode(901, 9, 1, 1)]}
+sonarr_episodes[802]["episodeFileId"] = 8010  # Show H S01E01E02: one file
 
 
 def watched_movie(iid, title, imdb, when):
     return {"Id": iid, "Type": "Movie", "Name": title, "ProviderIds": {"Imdb": imdb}, "UserData": {"Played": True, "LastPlayedDate": when}}
 
 
-def watched_episode(iid, show, tvdb, s, e):
-    return {"Id": iid, "Type": "Episode", "Name": f"Episode {e}", "SeriesName": show, "ParentIndexNumber": s, "IndexNumber": e,
+def watched_episode(iid, show, tvdb, s, e, path=None):
+    return {"Id": iid, "Path": path, "Type": "Episode", "Name": f"Episode {e}", "SeriesName": show, "ParentIndexNumber": s, "IndexNumber": e,
             "SeriesProviderIds": {"Tvdb": str(tvdb)}, "ProviderIds": {}, "UserData": {"Played": True, "LastPlayedDate": OLD}}
 
 
 alice_items = [watched_movie("m1", "The Matrix", "tt0133093", OLD), watched_movie("m3", "Dune", "tt1160419", NOW)] + \
-              [watched_episode(f"a{n}", "Show A", 100, 1, n) for n in range(1, 5)] + \
+              [watched_episode(f"a{n}", "Show A", 100, 1, n, f"/media/Show A/file{(100 + n) * 10}.mkv") for n in range(1, 5)] + \
+              [watched_episode("y1", "Young Sheldon", 999, 1, 1)] + \
+              [watched_episode(f"h{n}", "Show H", 800, 1, n) for n in (1, 3, 4)] + \
+              [watched_episode("i1", "Show I", 900, 1, 1, "/media/Show I/file9999.mkv")] + \
               [watched_episode(f"d{n}", "Show D", 400, 1, n) for n in (1, 3)] + \
               [watched_episode("e1", "Show E", 500, 1, 1)]  # E02 of Show D skipped; Show E has one episode
 bob_items = [watched_movie("m2", "Inception", "tt1375666", OLD),
@@ -191,7 +199,7 @@ class FakeSonarr(Fake):
         if m and m[1] == "episode" and int(m[2]) in sonarr_episodes:
             return self.reply(200, sonarr_episodes[int(m[2])])
         if m and m[1] == "episodefile":
-            return self.reply(200, {"id": int(m[2]), "size": 1_000_000_000})
+            return self.reply(200, {"id": int(m[2]), "size": 1_000_000_000, "path": f"/tv/file{m[2]}.mkv"})
         self.reply(404, {"error": self.route})
 
     def do_POST(self):
@@ -342,6 +350,13 @@ def monitor(cfg):
     ok({p for p in deleted if "episodefile" in p} >= {"/api/v3/episodefile/1010", "/api/v3/episodefile/1020"}, "Show A E01 + E02 files deleted")
     ok(not deleted & {"/api/v3/episodefile/1030", "/api/v3/episodefile/1040"}, "Show A E03 + E04 files kept (keep last 2)")
     ok(sonarr_episodes[105]["monitored"] and "/api/v3/episodefile/1050" not in deleted, "Show A E05 (not watched) untouched")
+    # issue #18
+    ok(sonarr_episodes[701]["monitored"] and "/api/v3/episodefile/7010" not in deleted,
+       "Young Sheldon (no TVDB match in Sonarr) does not match You by substring")
+    ok(not sonarr_episodes[801]["monitored"] and "/api/v3/episodefile/8010" not in deleted,
+       "Show H S01E01E02 file: E01 watched, file kept while E02 is not")
+    ok(sonarr_episodes[901]["monitored"] and "/api/v3/episodefile/9010" not in deleted,
+       "Show I: media server file name differs from Sonarr's → episode untouched")
     # precondition tag: Show C (tagged cleanup) unmonitored, Show B (no tag) untouched; this rule deletes nothing
     ok(not sonarr_episodes[301]["monitored"] and "/api/v3/episodefile/3010" not in deleted, "Show C (tagged): unmonitored, file kept")
     ok(sonarr_episodes[201]["monitored"] and not any("/201" in p or "2010" in p for _, _, p in writes), "Show B (not tagged): untouched")
