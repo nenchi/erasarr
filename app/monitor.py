@@ -517,6 +517,10 @@ class StateTracker:
 NO_ITEM_TAG = -1
 
 
+def _file_name(path):
+    return os.path.basename((path or "").replace("\\", "/"))
+
+
 def _strip_year(title):
     return re.sub(r"\s*\(\d{4}\)$", "", title)
 
@@ -1359,21 +1363,36 @@ class ErasarrMonitor:
 
                         _eps = sonarr.get_episodes(series["id"])
                         ep_data = sonarr.find_episode(series["id"], season, episode_num, _eps)
-                        if not ep_data:
-                            continue
-                        # Is Sonarr's file the one the media server played? Catches a wrong show
-                        # or a different episode numbering (issue #18). No path known → numbers only.
+                        # Is Sonarr's file the one the media server played? (issue #18)
+                        # 1. by number, if the file names match  2. else by file name in this
+                        # series (different numbering: TMDB/DVD order, absolute)  3. else skip.
+                        # No path on the media server side → numbers only.
                         _ep_file = {}
-                        if not dry_run and ep_data.get("episodeFileId", 0) > 0:
+                        _mname = _file_name(item.get("path"))
+                        if not dry_run and ep_data and ep_data.get("episodeFileId", 0) > 0:
                             try:
                                 _ep_file = sonarr._get(f"/episodefile/{ep_data['episodeFileId']}")
                             except Exception:
                                 pass
-                        _mname = os.path.basename((item.get("path") or "").replace("\\", "/"))
-                        _sname = os.path.basename((_ep_file.get("path") or "").replace("\\", "/"))
-                        if _mname and _sname and _mname != _sname:
-                            self._log(f"    ⚠ Skipped {ep_label}: media server plays {_mname}, "
-                                      f"Sonarr's file is {_sname}", "warning")
+                        _sname = _file_name(_ep_file.get("path"))
+                        if not dry_run and _mname and _sname != _mname:
+                            try:
+                                _ep_file = next((f for f in sonarr._get("/episodefile", f"seriesId={series['id']}")
+                                                 if _file_name(f.get("path")) == _mname), {})
+                            except Exception:
+                                _ep_file = {}
+                            _by_name = next((e for e in _eps if _ep_file
+                                             and e.get("episodeFileId") == _ep_file.get("id")), None)
+                            if _by_name:
+                                ep_data = _by_name
+                                self._log(f"    ↪ {ep_label}: Sonarr has {_mname} as "
+                                          f"S{ep_data['seasonNumber']:02d}E{ep_data['episodeNumber']:02d}")
+                            elif _sname:
+                                self._log(f"    ⚠ Skipped {ep_label}: media server plays {_mname}, "
+                                          f"Sonarr's file is {_sname} and no other episode has {_mname}", "warning")
+                                continue
+                            # else: Sonarr has no file for this number and none by that name → numbers only
+                        if not ep_data:
                             continue
 
                         if not dry_run:
@@ -1383,13 +1402,15 @@ class ErasarrMonitor:
                                 if rule_actions.get("unmonitor"):
                                     sonarr.unmonitor_episode(ep_data)
                                     self._log("      ✓ Unmonitored")
-                                    _touch(sid, sonarr, series, season, episode_num)
+                                    _touch(sid, sonarr, series, ep_data["seasonNumber"], ep_data["episodeNumber"])
                                 if action_tag_id:
                                     _tag_key = (sid, series["id"])
                                     if _tag_key not in tagged_series_this_run:
                                         sonarr.add_tag_to_series(series, action_tag_id)
                                         tagged_series_this_run.add(_tag_key)
                                         self._log(f"      ✓ Show tagged: {rule_actions['add_tag']}")
+                                # ponytail: keys use the media server's numbers; a file found by name with
+                                # other episodes in it stays (safe side) until those keys match
                                 _kept = file_kept_for(_eps, ep_data, lambda s, e: self.state.is_processed(
                                     f"{rule_id}:ep:{sid}:{tvdb_id}:S{s:02d}E{e:02d}")) \
                                     if rule_actions.get("delete_file") and not is_protected else None

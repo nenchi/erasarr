@@ -67,10 +67,13 @@ sonarr_series = {1: {"id": 1, "title": "Show A", "tvdbId": 100, "tags": [], "sea
                      "seasons": [{"seasonNumber": 1, "monitored": True}]},
                  7: {"id": 7, "title": "You", "tvdbId": 700, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]},
                  8: {"id": 8, "title": "Show H", "tvdbId": 800, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]},
-                 9: {"id": 9, "title": "Show I", "tvdbId": 900, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]}}
+                 9: {"id": 9, "title": "Show I", "tvdbId": 900, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]},
+                 10: {"id": 10, "title": "Show J", "tvdbId": 1000, "tags": [],
+                      "seasons": [{"seasonNumber": 1, "monitored": True}, {"seasonNumber": 2, "monitored": True}]}}
 sonarr_episodes = {e["id"]: e for e in [episode(100 + n, 1, 1, n) for n in range(1, 6)] + [episode(201, 2, 1, 1), episode(301, 3, 1, 1)]
                    + [episode(400 + n, 4, 1, n) for n in range(1, 4)] + [episode(501, 5, 1, 1), episode(601, 6, 1, 1)]
-                   + [episode(701, 7, 1, 1)] + [episode(800 + n, 8, 1, n) for n in range(1, 5)] + [episode(901, 9, 1, 1)]}
+                   + [episode(701, 7, 1, 1)] + [episode(800 + n, 8, 1, n) for n in range(1, 5)] + [episode(901, 9, 1, 1)]
+                   + [episode(1001, 10, 1, 1), episode(1002, 10, 2, 1)]}
 sonarr_episodes[802]["episodeFileId"] = 8010  # Show H S01E01E02: one file
 
 
@@ -88,6 +91,8 @@ alice_items = [watched_movie("m1", "The Matrix", "tt0133093", OLD), watched_movi
               [watched_episode("y1", "Young Sheldon", 999, 1, 1)] + \
               [watched_episode(f"h{n}", "Show H", 800, 1, n) for n in (1, 3, 4)] + \
               [watched_episode("i1", "Show I", 900, 1, 1, "/media/Show I/file9999.mkv")] + \
+              [watched_episode("j2", "Show J", 1000, 1, 2, "/media/Show J/file10020.mkv")] + \
+              [watched_episode(f"j{n}", "Show J", 1000, 1, n) for n in (3, 4)] + \
               [watched_episode(f"d{n}", "Show D", 400, 1, n) for n in (1, 3)] + \
               [watched_episode("e1", "Show E", 500, 1, 1)]  # E02 of Show D skipped; Show E has one episode
 bob_items = [watched_movie("m2", "Inception", "tt1375666", OLD),
@@ -193,6 +198,9 @@ class FakeSonarr(Fake):
             return self.reply(500, {"error": "down"}) if fail_sonarr_tags[0] else self.reply(200, sonarr_tags)
         if self.route == "/api/v3/episode" and "seriesId" in q:
             return self.reply(200, [e for e in sonarr_episodes.values() if e["seriesId"] == int(q["seriesId"][0])])
+        if self.route == "/api/v3/episodefile" and "seriesId" in q:
+            return self.reply(200, [{"id": e["episodeFileId"], "size": 1_000_000_000, "path": f"/tv/file{e['episodeFileId']}.mkv"}
+                                    for e in sonarr_episodes.values() if e["seriesId"] == int(q["seriesId"][0])])
         m = re.fullmatch(r"/api/v3/(series|episode|episodefile)/(\d+)", self.route)
         if m and m[1] == "series" and int(m[2]) in sonarr_series:
             return self.reply(200, sonarr_series[int(m[2])])
@@ -357,6 +365,9 @@ def monitor(cfg):
        "Show H S01E01E02 file: E01 watched, file kept while E02 is not")
     ok(sonarr_episodes[901]["monitored"] and "/api/v3/episodefile/9010" not in deleted,
        "Show I: media server file name differs from Sonarr's → episode untouched")
+    ok(not sonarr_episodes[1002]["monitored"] and "/api/v3/episodefile/10020" in deleted
+       and sonarr_episodes[1001]["monitored"] and "/api/v3/episodefile/10010" not in deleted,
+       "Show J: media server S01E02 is Sonarr S02E01 (same file name) → that one processed, Sonarr S01E01 untouched")
     # precondition tag: Show C (tagged cleanup) unmonitored, Show B (no tag) untouched; this rule deletes nothing
     ok(not sonarr_episodes[301]["monitored"] and "/api/v3/episodefile/3010" not in deleted, "Show C (tagged): unmonitored, file kept")
     ok(sonarr_episodes[201]["monitored"] and not any("/201" in p or "2010" in p for _, _, p in writes), "Show B (not tagged): untouched")
