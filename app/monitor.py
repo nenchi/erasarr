@@ -93,7 +93,7 @@ class EmbyClient:
             "IsPlayed": "true",
             "IncludeItemTypes": "Movie,Episode",
             "Recursive": "true",
-            "Fields": "ProviderIds,SeriesInfo,SeriesProviderIds,DateLastSaved",
+            "Fields": "ProviderIds,SeriesInfo,SeriesProviderIds,DateLastSaved,Path",
             "Limit": 1000,
         }
         if since_date:
@@ -136,6 +136,7 @@ class EmbyClient:
                 "watched_at": watched_at,
                 "user_id": user_id,
                 "item_id": item.get("Id"),
+                "path": item.get("Path"),
             })
         return items
 
@@ -173,7 +174,7 @@ class JellyfinClient(EmbyClient):
             "IsPlayed": "true",
             "IncludeItemTypes": "Movie,Episode",
             "Recursive": "true",
-            "Fields": "ProviderIds,SeriesProviderIds,DateLastSaved",
+            "Fields": "ProviderIds,SeriesProviderIds,DateLastSaved,Path",
             "Limit": 1000,
         }
         if since_date:
@@ -215,6 +216,7 @@ class JellyfinClient(EmbyClient):
                 "watched_at": watched_at,
                 "user_id": user_id,
                 "item_id": item.get("Id"),
+                "path": item.get("Path"),
             })
         return items
 
@@ -429,14 +431,14 @@ class SonarrClient:
             return None
         series = series or self.get_series()
         title_lower = title.strip().lower()
-        # Exact match first
+        # Exact match first, then ignoring a trailing " (YYYY)" on either side.
+        # Never a substring match: "You" would match "Young Sheldon" (issue #18).
         for s in series:
             if s.get("title", "").strip().lower() == title_lower:
                 return s
-        # Substring match fallback
+        bare = _strip_year(title_lower)
         for s in series:
-            s_title = s.get("title", "").strip().lower()
-            if title_lower in s_title or s_title in title_lower:
+            if _strip_year(s.get("title", "").strip().lower()) == bare:
                 return s
         return None
 
@@ -513,6 +515,21 @@ class StateTracker:
 
 # matches no item: a precondition tag that doesn't exist (or couldn't be looked up) must select nothing, never everything
 NO_ITEM_TAG = -1
+
+
+def _strip_year(title):
+    return re.sub(r"\s*\(\d{4}\)$", "", title)
+
+
+def file_kept_for(episodes, ep, is_done):
+    """Label of another episode in ep's file that is not done yet (multi-episode file:
+    deleting it now would take that episode too), else None. is_done(season, episode)."""
+    fid = ep.get("episodeFileId", 0)
+    for o in episodes:
+        if o["id"] != ep["id"] and fid > 0 and o.get("episodeFileId") == fid \
+                and not is_done(o["seasonNumber"], o["episodeNumber"]):
+            return f"S{o['seasonNumber']:02d}E{o['episodeNumber']:02d}"
+    return None
 
 
 def precondition_tag_id(client, label):
@@ -1340,8 +1357,23 @@ class ErasarrMonitor:
                         else:
                             is_protected = False
 
-                        ep_data = sonarr.find_episode(series["id"], season, episode_num)
+                        _eps = sonarr.get_episodes(series["id"])
+                        ep_data = sonarr.find_episode(series["id"], season, episode_num, _eps)
                         if not ep_data:
+                            continue
+                        # Is Sonarr's file the one the media server played? Catches a wrong show
+                        # or a different episode numbering (issue #18). No path known → numbers only.
+                        _ep_file = {}
+                        if not dry_run and ep_data.get("episodeFileId", 0) > 0:
+                            try:
+                                _ep_file = sonarr._get(f"/episodefile/{ep_data['episodeFileId']}")
+                            except Exception:
+                                pass
+                        _mname = os.path.basename((item.get("path") or "").replace("\\", "/"))
+                        _sname = os.path.basename((_ep_file.get("path") or "").replace("\\", "/"))
+                        if _mname and _sname and _mname != _sname:
+                            self._log(f"    ⚠ Skipped {ep_label}: media server plays {_mname}, "
+                                      f"Sonarr's file is {_sname}", "warning")
                             continue
 
                         if not dry_run:
@@ -1358,10 +1390,16 @@ class ErasarrMonitor:
                                         sonarr.add_tag_to_series(series, action_tag_id)
                                         tagged_series_this_run.add(_tag_key)
                                         self._log(f"      ✓ Show tagged: {rule_actions['add_tag']}")
-                                if rule_actions.get("delete_file") and not is_protected:
-                                    _ep_size = sonarr.get_episode_file_size(ep_data)
+                                _kept = file_kept_for(_eps, ep_data, lambda s, e: self.state.is_processed(
+                                    f"{rule_id}:ep:{sid}:{tvdb_id}:S{s:02d}E{e:02d}")) \
+                                    if rule_actions.get("delete_file") and not is_protected else None
+                                if rule_actions.get("delete_file") and not is_protected and not _kept:
+                                    _ep_size = _ep_file.get("size", 0)
                                     sonarr.delete_episode_file(ep_data)
                                     self._log("      ✓ File deleted")
+                                elif _kept:
+                                    _ep_size = 0
+                                    self._log(f"      ⏸ File kept (also holds {_kept}, not processed yet)")
                                 elif is_protected and rule_actions.get("delete_file"):
                                     _ep_size = 0
                                     self._log(f"      ⏸ File kept (keep last {keep_last})")
@@ -1445,10 +1483,17 @@ class ErasarrMonitor:
                                         _sonarr.add_tag_to_series(_series, _act_tag_id)
                                         tagged_series_this_run.add(_tk)
                                         self._log(f"      ✓ Show tagged: {rule_actions['add_tag']}")
-                                if rule_actions.get("delete_file") and not _is_protected:
+                                _kept = file_kept_for(sonarr_ep_full_cache[_ser_id], _ep_data,
+                                                      lambda s, e: self.state.is_processed(
+                                                          f"{rule_id}:ep:{_inst_sid}:{_tvdb_id}:S{s:02d}E{e:02d}")) \
+                                    if rule_actions.get("delete_file") and not _is_protected else None
+                                if rule_actions.get("delete_file") and not _is_protected and not _kept:
                                     _ep_size = _sonarr.get_episode_file_size(_ep_data)
                                     _sonarr.delete_episode_file(_ep_data)
                                     self._log("      ✓ File deleted")
+                                elif _kept:
+                                    _ep_size = 0
+                                    self._log(f"      ⏸ File kept (also holds {_kept}, not processed yet)")
                                 elif _is_protected and rule_actions.get("delete_file"):
                                     _ep_size = 0
                                     self._log(f"      ⏸ File kept (keep last {keep_last})")
