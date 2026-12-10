@@ -45,6 +45,18 @@
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor", "patch"],
       "automerge": true
+    },
+    {
+      "description": "Last, so it wins over the flask group: everything that automerges goes into ONE PR, so several updates = one merge = one patch release. Python minor (3.15 → 3.16) and majors stay separate PRs (by hand), else they would block the group's automerge.",
+      "matchUpdateTypes": ["patch", "digest"],
+      "groupName": "all automerged updates",
+      "groupSlug": "all-automerged"
+    },
+    {
+      "matchManagers": ["pip_requirements", "github-actions"],
+      "matchUpdateTypes": ["minor"],
+      "groupName": "all automerged updates",
+      "groupSlug": "all-automerged"
     }
   ]
 }
