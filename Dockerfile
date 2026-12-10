@@ -9,7 +9,9 @@ WORKDIR /app
 
 # Install dependencies from app folder
 COPY app/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# pip itself is not needed at runtime: it vendors an old setuptools (pip/_vendor, 70.3.0) that Trivy reports and
+# Renovate can't see (it comes with the base image, not from requirements.txt)
+RUN pip install --no-cache-dir -r requirements.txt && pip uninstall -y pip
 
 # Copy only the app code (not everything)
 COPY app/ .
