@@ -15,16 +15,25 @@ No Trakt.tv required. Reads watch history directly from your media server.
 5. Takes configurable **actions** per rule: unmonitor, delete file, add tag
 6. Respects a **delay** — wait N days after watching before acting
 7. Runs on a **schedule** you define, or manually via the web UI
-8. **Library Review** — go through everything on disk in Radarr/Sonarr and decide keep or delete: swipe cards
-   (phone) or an arr-style list with multi-select (desktop). Filter by source, folder, type, genre (include/exclude)
-   and rating; decisions are remembered. Swipe left deletes after a 3-second countdown you can cancel (tap a show
-   for single seasons); deleting several items in the list always asks first. Delete mode (⚙ Options): files +
-   unmonitor (stays in Radarr/Sonarr with its history) or remove from Radarr/Sonarr (optional list exclusion).
-   Items only on Jellyfin/Emby are listed with a badge and deleted through the media server. ✕ Finish shows the
-   space freed per folder. Try it on sample data: `docker compose -f docker-compose.demo.yml up --build -d`.
+8. **Library Review** — manual cleanup when you need space, separate from the automatic rules. Go through
+   everything on disk in Radarr/Sonarr and decide keep or delete:
+   - **Views** like Sonarr/Radarr: swipe cards (phone), list, small or large posters; pages with 50/100/250/500 per
+     page; single and multi-select (select-all covers everything the filters match).
+   - **Filters:** source (also items only on Jellyfin/Emby, not in Radarr/Sonarr), folder, type, show status
+     (continuing/ended/upcoming), genre include/exclude, rating min/max, year from/to, search, sort.
+   - **Shows:** delete the whole show or chosen seasons (expand a show in the list, or tap its card when swiping).
+   - **⚙ Options:** *delete files, keep entry* (unmonitored, keeps its history, nothing downloads again; default) or
+     *remove from Radarr/Sonarr* (optional import list exclusion). Swipe left deletes after a **3-second countdown**
+     you can cancel (can be turned off); deleting several items always asks first, single items only if you turn
+     that on.
+   - Decisions (keep/delete) are remembered; ✕ Finish shows the space freed per folder.
+   - Items only on Jellyfin/Emby are listed with a badge and deleted through the media server.
+   - Try it on sample data: `docker compose -f docker-compose.demo.yml up --build -d` (fake Radarr, Sonarr,
+     Jellyfin and Emby; `DEMO_EXTRA_MOVIES=5000` for a big library).
 9. Optional **two-factor login** (TOTP, any authenticator app) under *Account & 2FA*
 10. **Config export/import with optional password**: the export (it holds your API keys) can be encrypted in the
    browser (AES-256-GCM, PBKDF2-SHA256 600k); import detects an encrypted file and asks for the password. Needs HTTPS.
+11. **Web UI in the Sonarr/Radarr style**: light and dark theme, desktop and phone layouts.
 
 ---
 
@@ -78,6 +87,8 @@ python cli.py --data /custom/path   # custom data directory
 2. **Arr Apps** → Add Radarr and/or as many Sonarr instances as you need
 3. **Actions** → Create actions that define what happens when media is watched
 4. **Schedule** → Choose manual, interval, cron, or monthly
+5. **Account & 2FA** → change your password, turn on two-factor login
+6. **Library Review** → clean up by hand when you need space
 
 ### Actions
 
@@ -165,24 +176,24 @@ If you have an existing `config.json` or `auth.json` from an earlier version, Er
 
 ```
 erasarr/
-├── app.py              # Flask web application
-├── monitor.py          # Core monitoring logic
-├── cli.py              # Command-line interface
-├── requirements.txt
 ├── Dockerfile
 ├── docker-compose.yml
-├── templates/
-│   ├── base.html
-│   ├── register.html
-│   ├── login.html
-│   ├── dashboard.html
-│   ├── servers.html
-│   ├── arr.html
-│   ├── settings.html       # Actions & schedule
-│   └── change_password.html
-└── data/               # Created automatically (mount as volume)
-    ├── erasarr.db      # SQLite database (config + auth + run log)
-    └── state.json      # Processed item tracking
+├── docker-compose.demo.yml # demo with fake Radarr/Sonarr/Jellyfin/Emby
+├── app/
+│   ├── app.py              # Flask web application
+│   ├── monitor.py          # Core monitoring logic
+│   ├── cli.py              # Command-line interface (also --disable-2fa)
+│   ├── requirements.txt
+│   ├── static/             # logo, app icons
+│   └── templates/          # dashboard, review (Library Review), servers, arr, settings (Actions),
+│                           # account (password + 2FA), login, login_2fa, register, …
+├── tests/
+│   ├── smoke_test.py       # end-to-end test against fake servers (CI)
+│   ├── ui_check.js         # browser-side logic, Node only (CI)
+│   └── demo_arr.py         # fake servers for the demo
+└── data/                   # Created automatically (mount as volume)
+    ├── erasarr.db          # SQLite database (config, auth, 2FA, review decisions, run log)
+    └── state.json          # Processed item tracking
 ```
 
 ---
@@ -193,6 +204,9 @@ erasarr/
 Sonarr servers:
 
 - web UI: first-user registration, login/logout, every page, config import/export
+- two-factor login: setup with QR code, wrong and replayed codes refused, password alone not enough; `--disable-2fa`
+- Library Review: library from Radarr, Sonarr and Jellyfin/Emby (ratings, seasons, show status, posters), saved
+  decisions, both delete modes (with import list exclusion), single seasons, items only on a media server
 - a dry run changes nothing; then a live run with four rules:
   - movies (Jellyfin and Emby users): unmonitored, tagged, file deleted; a movie watched just now waits for the delay
   - episodes with *keep last 2*: only the older watched files are deleted, unwatched episodes stay
@@ -207,8 +221,8 @@ pip install -r app/requirements.txt
 CLI="python app/cli.py --data /tmp/erasarr-test" python3 tests/smoke_test.py http://127.0.0.1:5000
 ```
 
-Browser-side logic (Library Review page, config export encryption) is checked with Node, no packages:
-`node tests/ui_check.js`.
+Browser-side logic is checked with Node, no packages: `node tests/ui_check.js` (Library Review filters, pages,
+poster views, swipe delete with countdown, seasons, options, stats; config export encryption).
 
 CI (`.github/workflows/docker-publish.yml`) builds the image and runs that test against the container on every pull
 request and push, on `ubuntu-latest` and `ubuntu-26.04`. Only when it passes does it publish `ghcr.io/nenchi/erasarr`: `latest` on pushes to main,
@@ -221,7 +235,9 @@ for each update and the test runs on it. **Minor and patch updates of the pip pa
 **Python minor** version (3.14 → 3.15) stay a PR to merge by hand.
 
 **Manual release:** bump `APP_VERSION` in `app/app.py`, commit, tag `vX.Y.Z` (CI checks that the tag matches) and
-push the tag. A push that changes `APP_VERSION` itself makes no automatic release, even if requirements changed too.
+push the tag. A push that changes `APP_VERSION` itself makes no automatic release, even if requirements changed too. Then create the GitHub
+Release for the tag (a tag alone makes none). Changes to docs or code only (no base image or requirements change)
+make no release.
 
 ---
 
