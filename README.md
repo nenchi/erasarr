@@ -27,6 +27,7 @@ No Trakt.tv required. Reads watch history directly from your media server.
      *remove from Radarr/Sonarr* (optional import list exclusion). Swipe left deletes after a **3-second countdown**
      you can cancel (can be turned off); deleting several items always asks first, single items only if you turn
      that on.
+   - Movie quality (e.g. Bluray-1080p from Radarr, or the resolution from Jellyfin/Emby) on posters, list and cards.
    - Decisions (keep/delete) are remembered; ✕ Finish shows the space freed per folder.
    - Items only on Jellyfin/Emby are listed with a badge and deleted through the media server.
    - While it's off (also via ⚙ Options) it isn't in the menu and your library is never loaded; turning it off

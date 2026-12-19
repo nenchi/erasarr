@@ -1107,6 +1107,16 @@ def media_client(server: dict):
     cls = JellyfinClient if server.get("type") == "jellyfin" else EmbyClient
     return cls(server["address"], server["api_key"], server.get("name", ""))
 
+def _resolution(media_sources) -> str:
+    """Jellyfin/Emby file info → 2160p/1080p/720p/SD, by width (a 1920x800 film is still 1080p)."""
+    for src in media_sources or []:
+        for st in src.get("MediaStreams") or []:
+            if st.get("Type") == "Video" and st.get("Width"):
+                w = st["Width"]
+                return "2160p" if w >= 3200 else "1080p" if w >= 1800 else "720p" if w >= 1200 else "SD"
+    return ""
+
+
 def load_library(cfg: dict):
     """Everything on disk in the enabled Radarr/Sonarr instances, plus what the enabled media servers have that
     Radarr/Sonarr don't know (matched by IMDb/TMDB/TVDB id), trimmed to what the review page shows."""
@@ -1142,6 +1152,8 @@ def load_library(cfg: dict):
                     "added": m.get("added", ""), "instance": inst.get("name", ""), "decision": decided.get(key), "seasons": seasons,
                     "folder": os.path.dirname((m.get("path") or "").rstrip("/")),
                     "status": (m.get("status") or "").lower() if kind == "series" else "",  # continuing/ended/upcoming
+                    # movies: Radarr's file quality (Bluray-1080p); shows: none (would need a request per show)
+                    "quality": ((((m.get("movieFile") or {}).get("quality") or {}).get("quality") or {}).get("name") or "") if kind == "movie" else "",
                 })
     for server in cfg.get("media_servers", []):
         if not server.get("enabled"):
@@ -1167,6 +1179,7 @@ def load_library(cfg: dict):
                 "overview": (m.get("Overview") or "")[:500], "added": m.get("DateCreated", ""), "decision": decided.get(key),
                 "instance": server.get("name", ""), "seasons": [], "noarr": True,
                 "status": (m.get("Status") or "").lower() if kind == "series" else "",
+                "quality": _resolution(m.get("MediaSources")),
                 # movie Path is the file (…/Movies/Title (Year)/file.mkv), series Path the show folder
                 "folder": os.path.dirname(os.path.dirname(path) if kind == "movie" else path.rstrip("/")),
             })

@@ -90,6 +90,9 @@
 .tile.d-delete { border-bottom-color: var(--danger); }
 .tile.d-keep { border-bottom-color: var(--success); }
 .tile img, .tile .noimg { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; background: var(--hover); display: block; }
+.tile .pimg { position: relative; }
+.tile .tq { position: absolute; left: 6px; bottom: 6px; font-size: 10px; padding: 1px 6px; border-radius: 3px;
+  background: rgba(0,0,0,.75); color: #fff; max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile input { position: absolute; top: 6px; left: 6px; width: 18px; height: 18px; z-index: 1; }
 .tile .tdec { position: absolute; top: 6px; right: 6px; }
 .tile .tt { padding: 6px 8px; font-size: 12px; line-height: 1.35; }
@@ -369,7 +372,7 @@ function card(i) {
   return `<div class="swipe-card">${i.poster ? `<img src="${esc(i.poster)}" alt="">` : ''}
     <div class="stamp keep">KEEP</div><div class="stamp del">DELETE</div>
     <div class="info"><h3>${esc(i.title)} <span class="muted">${esc(i.year)}</span></h3>
-      <div class="meta">${i.noarr ? `<span class="warnb">${noArr(i)}</span>` : ''}<span>${i.kind === 'movie' ? 'Movie' : 'TV Show'}</span>${STATUS[i.status] ? `<span class="st-${i.status}">${STATUS[i.status][0]}</span>` : ''}<span>★ ${i.rating || '–'}</span>${i.size ? `<span>${fmtSize(i.size)}</span>` : ''}${i.folder ? `<span>📁 ${esc(i.folder)}</span>` : ''}
+      <div class="meta">${i.noarr ? `<span class="warnb">${noArr(i)}</span>` : ''}<span>${i.kind === 'movie' ? 'Movie' : 'TV Show'}</span>${i.quality ? `<span>${esc(i.quality)}</span>` : ''}${STATUS[i.status] ? `<span class="st-${i.status}">${STATUS[i.status][0]}</span>` : ''}<span>★ ${i.rating || '–'}</span>${i.size ? `<span>${fmtSize(i.size)}</span>` : ''}${i.folder ? `<span>📁 ${esc(i.folder)}</span>` : ''}
         ${i.genres.slice(0, 3).map(g => `<span>${esc(g)}</span>`).join('')}</div>
       ${i.kind === 'series' && items.some(x => x.parent === i.key) ? '<div class="tap-hint">Tap for seasons</div>' : ''}
       <p>${esc(i.overview)}</p></div></div>`;
@@ -658,7 +661,7 @@ function row(i) {
   return `<label class="row ${i.kind === 'season' && expanded.has(i.parent) ? 'season' : ''} ${selected.has(i.key) ? 'sel' : ''} d-${i.decision}">
       <input type="checkbox" data-key="${esc(i.key)}" ${selected.has(i.key) ? 'checked' : ''}>
       ${i.poster ? `<img loading="lazy" src="${esc(i.poster)}" alt="">` : '<div class="noimg"></div>'}
-      <div class="t"><b>${esc(i.title)}</b> <span class="muted">${esc(i.year)}</span>
+      <div class="t"><b>${esc(i.title)}</b> <span class="muted">${esc(i.year)}</span>${i.quality ? ` <span class="badge badge-blue">${esc(i.quality)}</span>` : ''}
         ${nSeasons ? `<button class="exp" onclick="toggleSeasons(event, '${esc(i.key)}')">${expanded.has(i.key) ? '▾' : '▸'} ${nSeasons} season${nSeasons > 1 ? 's' : ''}</button>` : ''}
         ${statusBadge(i)}${i.noarr ? ` <span class="badge badge-warn">${noArr(i)}</span>` : ''}
         <div class="sub muted">${i.kind === 'season' ? i.files + ' episode files' : esc([i.folder, i.genres.join(', ')].filter(Boolean).join(' · '))}</div></div>
@@ -673,7 +676,8 @@ function tile(i) {
   const poster = i.poster || items.find(p => p.key === i.parent)?.poster;
   return `<label class="tile ${selected.has(i.key) ? 'sel' : ''} d-${i.decision}" title="${esc(i.title)}">
       <input type="checkbox" data-key="${esc(i.key)}" ${selected.has(i.key) ? 'checked' : ''}>
-      ${poster ? `<img loading="lazy" src="${esc(poster)}" alt="">` : '<div class="noimg"></div>'}
+      <div class="pimg">${poster ? `<img loading="lazy" src="${esc(poster)}" alt="">` : '<div class="noimg"></div>'}
+        ${i.quality ? `<span class="tq">${esc(i.quality)}</span>` : ''}</div>
       <span class="tdec">${i.decision === 'delete' ? '<span class="badge badge-red">Delete</span>' : i.decision === 'keep' ? '<span class="badge badge-green">Keep</span>' : ''}</span>
       <div class="tt"><b>${esc(i.title)}</b><span class="muted">${esc([i.year, i.size ? fmtSize(i.size) : ''].filter(Boolean).join(' · '))}</span>
         <div class="more">★ ${i.rating || '–'} ${statusBadge(i)}${i.noarr ? ` <span class="badge badge-warn">${noArr(i)}</span>` : ''}</div></div>

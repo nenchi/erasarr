@@ -86,7 +86,7 @@ def overview(title, genres):
 
 
 movies = {i: {"id": i, "title": t, "year": y, "genres": g, "ratings": {"imdb": {"value": r}}, "monitored": True, "tags": [],
-              "hasFile": True, "sizeOnDisk": int(s * GB), "movieFile": {"id": i, "size": int(s * GB)}, "images": poster(t, i),
+              "hasFile": True, "sizeOnDisk": int(s * GB), "movieFile": {"id": i, "size": int(s * GB), "quality": {"quality": {"name": ("Remux-2160p", "Bluray-2160p", "Bluray-1080p", "WEBDL-1080p", "WEBDL-720p", "HDTV-720p", "DVD")[i % 7]}}}, "images": poster(t, i),
               "overview": overview(t, g), "added": f"20{10 + i % 15:02d}-0{1 + i % 9}-1{i % 9}T12:00:00Z", "imdbId": f"tt{9000000 + i}",
               "path": f"/movies/{'kids' if 'Family' in g else 'films'}/{t} ({y})"}
           for i, (t, y, g, r, s) in enumerate(MOVIES, 1)}
@@ -111,7 +111,7 @@ def media_library(app):
         "Id": f"{app[:2].lower()}{n}", "Name": t, "Type": typ, "ProductionYear": y, "Genres": g, "CommunityRating": 6.0,
         "ProviderIds": {"Imdb": f"tt{8000000 + n + (50 if app == 'Emby' else 0)}"}, "Overview": overview(t, g),
         "DateCreated": "2015-01-01T00:00:00Z", "Path": f"/media/{'home/' + t + '/file.mkv' if typ == 'Movie' else 'tv-other/' + t}",
-        "MediaSources": [{"Size": int(gb * GB)}] if gb else [], **({"Status": "Ended"} if typ == "Series" else {})}
+        "MediaSources": [{"Size": int(gb * GB), "MediaStreams": [{"Type": "Video", "Width": 1920}]}] if gb else [], **({"Status": "Ended"} if typ == "Series" else {})}
         for n, (t, typ, y, g, gb) in enumerate(MEDIA_ONLY[app])}
     # plus everything Radarr/Sonarr have (matched by id → not listed twice)
     lib.update({f"m{i}": {"Id": f"m{i}", "Name": m["title"], "Type": "Movie", "ProviderIds": {"Imdb": m["imdbId"]}} for i, m in movies.items()})

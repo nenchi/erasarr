@@ -54,7 +54,7 @@ calls = {"jellyfin": [], "emby": []}  # (path, headers) of every media server re
 
 
 def movie(mid, title, imdb):
-    return {"id": mid, "title": title, "imdbId": imdb, "monitored": True, "tags": [], "movieFile": {"id": mid * 10, "size": 4_000_000_000},
+    return {"id": mid, "title": title, "imdbId": imdb, "monitored": True, "tags": [], "movieFile": {"id": mid * 10, "size": 4_000_000_000, "quality": {"quality": {"name": "Bluray-1080p"}}},
             "sizeOnDisk": 4_000_000_000, "genres": ["Action"], "ratings": {"imdb": {"value": 7.5 + mid}}}
 
 
@@ -146,7 +146,7 @@ class FakeJellyfin(Fake):
             return self.reply(200, {"Items": alice_items, "TotalRecordCount": len(alice_items)})
         if self.route == "/Items":  # whole library (Library Review): one movie Radarr doesn't have, one it has
             lib = [{"Id": "x1", "Name": "Home Video", "Type": "Movie", "ProviderIds": {"Imdb": "tt7777777"}, "Path": "/media/home/Home Video/v.mkv",
-                    "MediaSources": [{"Size": 3_000_000}]},
+                    "MediaSources": [{"Size": 3_000_000, "MediaStreams": [{"Type": "Audio"}, {"Type": "Video", "Width": 3840}]}]},
                    {"Id": "m1", "Name": "The Matrix", "Type": "Movie", "ProviderIds": {"Imdb": "tt0133093"}}]
             return self.reply(200, {"Items": lib, "TotalRecordCount": len(lib)})
         if self.route == "/Items/x1/Images/Primary":
@@ -480,6 +480,8 @@ def review():
     ok(call(lib["media:s1:x1"]["poster"])[0] == 200, "media server poster through Erasarr")
     ok(json.loads(call("/api/review/delete", json_body={"keys": ["media:s1:x1"]})[1])["ok"]
        and ("jellyfin", "DELETE", "/Items/x1") in writes, "not in Radarr: deleted on Jellyfin")
+    ok(lib["movie:r1:1"]["quality"] == "Bluray-1080p" and lib["media:s1:x1"]["quality"] == "2160p"
+       and lib["series:n1:1"]["quality"] == "", "library: quality (Radarr file, media server resolution, none for shows)")
     ok(lib["movie:r1:1"]["rating"] == 8.5 and lib["series:n1:1"]["genres"] == ["Animation"], "library: rating + genres")
     item = lambda k: {"key": k, "title": lib[k]["title"]}
     ok(json.loads(call("/api/decisions", json_body={"decision": "delete", "items": [item("movie:r1:2")]})[1])["ok"], "mark for deletion")
