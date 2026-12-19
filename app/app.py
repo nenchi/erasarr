@@ -231,6 +231,12 @@ def totp_verify(username: str, secret: str, code: str) -> bool:
             return True
     return False
 
+def totp_used(username: str, secret: str, code: str) -> bool:
+    """The right code, but already used (log out and in again within 30 s): not a wrong guess, don't count it."""
+    code, now = code.replace(" ", ""), int(time.time()) // 30
+    return any(step <= _totp_last.get(username, -1) and hmac.compare_digest(totp_code(secret, step), code)
+               for step in (now - 1, now, now + 1))
+
 def throttled(key: str, limit: int = 5, window: int = 300) -> bool:
     n, start = _fails.get(key, (0, 0))
     return n >= limit and time.time() - start < window
@@ -499,8 +505,12 @@ def login_2fa():
             return render_template("login_2fa.html"), 429
         if user and user.get("totp_secret") and totp_verify(username, user["totp_secret"], request.form.get("code", "")):
             return _finish_login(user)
+        if user and user.get("totp_secret") and totp_used(username, user["totp_secret"], request.form.get("code", "")):
+            flash("This code was just used — wait for the next one (up to 30 s)", "error")
+            return render_template("login_2fa.html")
         note_fail("2fa:" + username)
-        flash("Invalid code", "error")
+        left = 5 - _fails["2fa:" + username][0]
+        flash(f"Invalid code — {left} {'try' if left == 1 else 'tries'} left" if left > 0 else "Too many wrong codes — wait 5 minutes", "error")
     return render_template("login_2fa.html")
 
 @app.route("/logout")

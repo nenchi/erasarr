@@ -464,7 +464,9 @@ def two_factor():
     code, _, loc = call("/login", {"username": "admin", "password": "smoke-pass-123"})
     ok(code == 302 and loc.endswith("/login/2fa") and call("/")[0] == 302, "login with password only → asks for code, not logged in")
     code, body, _ = call("/login/2fa", {"code": totp(secret, step)})
-    ok(code == 200 and "Invalid code" in body, "2FA: code already used can't be replayed")
+    ok(code == 200 and "just used" in body, "2FA: code already used can't be replayed, says so")
+    code, body, _ = call("/login/2fa", {"code": "000000"})
+    ok(code == 200 and "Invalid code — 4 tries left" in body, "2FA: wrong code shows tries left; the reused code didn't count")
     code, _, loc = call("/login/2fa", {"code": totp(secret, step + 1)})
     ok(code == 302 and call("/")[0] == 200, "2FA: login with a fresh code")
 
