@@ -16,12 +16,12 @@ No Trakt.tv required. Reads watch history directly from your media server.
 6. Respects a **delay** — wait N days after watching before acting
 7. Runs on a **schedule** you define, or manually via the web UI
 8. **Library Review** — go through everything on disk in Radarr/Sonarr and decide keep or delete: swipe cards
-   (phone) or an arr-style list with multi-select (desktop). Filter by type, genre (include/exclude) and rating;
-   decisions are remembered. Nothing is deleted until you confirm; deleting removes the item and its files from
-   Radarr/Sonarr (optionally with an import list exclusion).
-   Items only on Jellyfin/Emby (not in Radarr/Sonarr) are listed too, with a badge, and deleted through the media server.
-   Swipe left deletes right away with live status (per season for shows); ✕ Finish shows the space freed per folder.
-   Try it without touching your library: `docker compose -f docker-compose.demo.yml up --build -d` (sample data).
+   (phone) or an arr-style list with multi-select (desktop). Filter by source, folder, type, genre (include/exclude)
+   and rating; decisions are remembered. Swipe left deletes after a 3-second countdown you can cancel (tap a show
+   for single seasons); deleting several items in the list always asks first. Delete mode (⚙ Options): files +
+   unmonitor (stays in Radarr/Sonarr with its history) or remove from Radarr/Sonarr (optional list exclusion).
+   Items only on Jellyfin/Emby are listed with a badge and deleted through the media server. ✕ Finish shows the
+   space freed per folder. Try it on sample data: `docker compose -f docker-compose.demo.yml up --build -d`.
 9. Optional **two-factor login** (TOTP, any authenticator app) under *Account & 2FA*
 10. **Config export/import with optional password**: the export (it holds your API keys) can be encrypted in the
    browser (AES-256-GCM, PBKDF2-SHA256 600k); import detects an encrypted file and asks for the password. Needs HTTPS.
