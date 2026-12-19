@@ -211,6 +211,7 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const fmtSize = n => { const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']; let i = 0; while (n >= 1024 && i < 5) { n /= 1024; i++; } return n.toFixed(i > 2 ? 1 : 0) + ' ' + u[i]; };
+const KIND = {movie: 'Movie', series: 'Series', season: 'Season'};  // a lookup, not an inline object: two opening braces would be read by Jinja
 const sum = list => list.reduce((a, i) => a + i.size, 0);
 const FIELDS = ['source', 'folder', 'kind', 'genre', 'xgenre', 'rating', 'maxrating', 'sort', 'show', 'q'];
 const saved = JSON.parse(localStorage.getItem('erasarr-review') || '{}');
@@ -475,7 +476,7 @@ function row(i) {
         ${nSeasons ? `<button class="exp" onclick="toggleSeasons(event, '${esc(i.key)}')">${expanded.has(i.key) ? '▾' : '▸'} ${nSeasons} season${nSeasons > 1 ? 's' : ''}</button>` : ''}
         ${i.noarr ? `<span class="badge badge-warn">${noArr(i)}</span>` : ''}
         <div class="sub muted">${i.kind === 'season' ? i.files + ' episode files' : esc([i.folder, i.genres.join(', ')].filter(Boolean).join(' · '))}</div></div>
-      <span class="c-kind">${{movie: 'Movie', series: 'Series', season: 'Season'}[i.kind]}</span><span class="c-rating">★ ${i.rating || '–'}</span>
+      <span class="c-kind">${KIND[i.kind]}</span><span class="c-rating">★ ${i.rating || '–'}</span>
       <span>${i.size ? fmtSize(i.size) : '–'}</span>
       <span class="c-dec">${i.decision === 'delete' ? '<span class="badge badge-red">Delete</span>' : i.decision === 'keep' ? '<span class="badge badge-green">Keep</span>' : ''}</span>
     </label>`;
