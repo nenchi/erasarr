@@ -9,7 +9,7 @@
   <button class="btn btn-sm" id="v-list" onclick="setView('list')">☰ List</button>
 </div>
 <button class="btn btn-ghost btn-sm" onclick="$('opts').hidden = !$('opts').hidden" title="Delete options">⚙ Options</button>
-<button class="btn btn-ghost btn-sm" onclick="load()" title="Reload from Radarr/Sonarr">⟳ Refresh</button>
+<button class="btn btn-ghost btn-sm" onclick="load()" title="Reload from Radarr/Sonarr">↻ Refresh</button>
 {% endblock %}
 {% block extra_head %}
 <style>
@@ -100,7 +100,7 @@
 <div id="status" class="muted" style="margin-bottom:10px;"></div>
 
 <details class="filter-box" id="filter-box" open>
-<summary>⚲ Filters <span id="filter-n" class="badge badge-blue" hidden></span></summary>
+<summary>☰ Filters <span id="filter-n" class="badge badge-blue" hidden></span></summary>
 <div class="filters" onchange="selected.clear(); render()">
   <label>Type <select class="form-select" id="kind"><option value="">All</option><option value="movie">Movies</option><option value="series">TV Shows</option></select></label>
   <label>Source <select class="form-select" id="source"><option value="">All</option>
@@ -154,7 +154,7 @@
   <div class="deck" id="deck"></div>
   <div class="deck-btns">
     <button class="round del" onclick="swipeBtn('delete')" title="Delete (←)" aria-label="Delete">✕</button>
-    <button class="round small" onclick="undoLast()" title="Undo (Backspace)" aria-label="Undo">↶</button>
+    <button class="round small" onclick="undoLast()" title="Undo (Backspace)" aria-label="Undo">↺</button>
     <button class="round keep" onclick="swipeBtn('keep')" title="Keep (→)" aria-label="Keep">✓</button>
   </div>
   <div class="muted" style="font-size:12px;">Swipe left to delete (how: ⚙ Options), right to keep. Arrow keys work too.</div>
