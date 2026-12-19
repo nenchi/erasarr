@@ -56,6 +56,11 @@
 .cd-bar { height: 4px; background: var(--danger); border-radius: 2px; animation: cd 3s linear forwards; }
 .cd-cancel { margin-top: auto; justify-content: center; padding: 14px; font-size: 16px; color: #fff; border-color: #fff; }
 @keyframes cd { from { width: 100%; } to { width: 0; } }
+.season-pick { display: flex; gap: 10px; align-items: center; padding: 8px 4px; border-bottom: 1px solid rgba(255,255,255,.12); cursor: pointer; }
+.season-pick input { width: 18px; height: 18px; accent-color: var(--danger); }
+.pick-btns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.pick-btns .btn-ghost { color: #fff; border-color: #888; }
+.tap-hint { display: inline-block; font-size: 11px; margin-bottom: 6px; padding: 2px 8px; border: 1px solid rgba(255,255,255,.5); border-radius: 99px; }
 .spin { width: 12px; height: 12px; border: 2px solid #666; border-top-color: #fff; border-radius: 50%; display: inline-block; animation: spin .7s linear infinite; flex-shrink: 0; }
 .swipe-card.gone { transition: transform .4s, opacity .4s; transform: scale(.6) translateY(40px) !important; opacity: 0; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -293,6 +298,7 @@ function card(i) {
     <div class="info"><h3>${esc(i.title)} <span class="muted">${esc(i.year)}</span></h3>
       <div class="meta">${i.noarr ? `<span class="warnb">${noArr(i)}</span>` : ''}<span>${i.kind === 'movie' ? 'Movie' : 'TV Show'}</span><span>★ ${i.rating || '–'}</span>${i.size ? `<span>${fmtSize(i.size)}</span>` : ''}${i.folder ? `<span>📁 ${esc(i.folder)}</span>` : ''}
         ${i.genres.slice(0, 3).map(g => `<span>${esc(g)}</span>`).join('')}</div>
+      ${i.kind === 'series' && items.some(x => x.parent === i.key) ? '<div class="tap-hint">Tap for seasons</div>' : ''}
       <p>${esc(i.overview)}</p></div></div>`;
 }
 
@@ -317,11 +323,13 @@ function drag(el, item) {
     el.style.transform = `translateX(${dx}px) rotate(${dx / 20}deg)`;
     el.dataset.dir = dx > 40 ? 'keep' : dx < -40 ? 'delete' : '';
   };
-  el.onpointerup = el.onpointercancel = () => {
+  el.onpointerup = el.onpointercancel = e => {
     if (x0 === null) return;
     x0 = null; el.style.transition = '';
-    if (Math.abs(dx) > 100) fly(el, item, dx > 0 ? 'keep' : 'delete');
-    else { el.style.transform = ''; el.dataset.dir = ''; }
+    if (Math.abs(dx) > 100) return fly(el, item, dx > 0 ? 'keep' : 'delete');
+    el.style.transform = ''; el.dataset.dir = '';
+    // a tap (not a scroll, which ends in pointercancel) on a show with seasons on disk → pick seasons
+    if (e.type === 'pointerup' && Math.abs(dx) < 6 && items.some(i => i.parent === item.key)) openSeasons(el, item);
   };
 }
 
@@ -355,7 +363,28 @@ async function countdown(box) {
   return !cancelled;
 }
 
-async function swipeDelete(el, item, withCountdown) {
+const seasonLabel = sn => `${sn.title.split(' — ')[1]} (${sn.files} files, ${fmtSize(sn.size)})`;
+
+function openSeasons(el, item) {
+  busy = true;  // deck frozen while picking
+  const box = document.createElement('div');
+  box.className = 'del-box';
+  box.innerHTML = `<h4>${esc(item.title)}: seasons to delete</h4>`
+    + items.filter(i => i.parent === item.key).map(sn => `<label class="season-pick"><input type="checkbox" value="${esc(sn.key)}">
+        <span>${esc(seasonLabel(sn))}</span>${sn.decision === 'keep' ? ' <span class="badge badge-green">kept</span>' : ''}</label>`).join('')
+    + `<div class="pick-btns"><button class="btn btn-danger sp-go">🗑 Delete selected</button><button class="btn btn-ghost sp-close">Close</button></div>
+       <div style="font-size:11px;color:#aaa;">Files deleted, season unmonitored; the show stays in Sonarr.</div>`;
+  el.appendChild(box);
+  box.querySelector('.sp-close').onclick = () => { box.remove(); busy = false; };
+  box.querySelector('.sp-go').onclick = () => {
+    const keys = [...box.querySelectorAll('input:checked')].map(i => i.value);
+    if (!keys.length) return;
+    box.remove();
+    swipeDelete(el, item, !opts.confirm, keys);  // one show = one action: countdown unless confirmation is on
+  };
+}
+
+async function swipeDelete(el, item, withCountdown, seasonKeys = null) {
   busy = true;
   const box = document.createElement('div');
   box.className = 'del-box';
@@ -363,7 +392,7 @@ async function swipeDelete(el, item, withCountdown) {
   if (withCountdown && !(await countdown(box))) {  // cancelled: card stays, nothing happened
     box.remove(); busy = false; render(); return;
   }
-  box.innerHTML = `<h4>${opts.mode === 'remove' ? 'Removing' : 'Deleting'} ${esc(item.title)}</h4>`;
+  box.innerHTML = `<h4>${seasonKeys ? 'Deleting seasons of' : opts.mode === 'remove' ? 'Removing' : 'Deleting'} ${esc(item.title)}</h4>`;
   const step = text => {
     const d = document.createElement('div');
     d.innerHTML = `<span class="spin"></span><span>${esc(text)}</span>`;
@@ -377,9 +406,13 @@ async function swipeDelete(el, item, withCountdown) {
     return ((r.failed || [])[0] || {}).error || r.error || 'failed';
   };
   const app = item.kind === 'movie' ? 'Radarr' : 'Sonarr', seasons = items.filter(i => i.parent === item.key);
-  const label = sn => `${sn.title.split(' — ')[1]} (${sn.files} files, ${fmtSize(sn.size)})`;
+  const label = seasonLabel;
   let res;
-  if (item.noarr) {
+  if (seasonKeys) {
+    res = true;
+    for (const sn of seasons.filter(x => seasonKeys.includes(x.key)))
+      if ((res = step(`${label(sn)}: unmonitor + delete`)(await del(sn.key))) !== true) break;
+  } else if (item.noarr) {
     res = step(`Not in ${app}: delete on ${item.instance} (files too)`)(await del(item.key));
   } else if (opts.mode === 'remove') {
     res = step(`Remove from ${app} + delete files (${fmtSize(item.size)})`)(await del(item.key));
@@ -391,7 +424,10 @@ async function swipeDelete(el, item, withCountdown) {
   } else {
     res = step(`Unmonitor in Radarr + delete file (${fmtSize(item.size)})`)(await del(item.key));
   }
-  if (res === true) {
+  if (seasonKeys && items.includes(item)) {  // seasons gone, show still has others on disk: stays on screen
+    box.insertAdjacentHTML('beforeend', res === true ? '<h4 class="ok" style="margin-top:8px;">Done</h4>' : '');
+    await new Promise(r => setTimeout(r, res === true ? 1200 : 2500));
+  } else if (res === true) {
     box.insertAdjacentHTML('beforeend', '<h4 class="ok" style="margin-top:8px;">Done</h4>');
     await new Promise(r => setTimeout(r, 900));
     el.classList.add('gone');
