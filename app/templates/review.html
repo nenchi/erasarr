@@ -75,7 +75,6 @@
   border: 2px dashed var(--border); border-radius: 8px; color: var(--muted); padding: 20px; }
 .deck-btns { display: flex; gap: 18px; align-items: center; }
 .round { width: 60px; height: 60px; border-radius: 50%; border: 2px solid; background: var(--surface); font-size: 24px; cursor: pointer; }
-.round.small { width: 44px; height: 44px; font-size: 18px; border-color: var(--muted); color: var(--muted); }
 .round.del { border-color: var(--danger); color: var(--danger); }
 .round.keep { border-color: var(--success); color: var(--success); }
 
@@ -170,10 +169,9 @@
   <div class="deck" id="deck"></div>
   <div class="deck-btns">
     <button class="round del" onclick="swipeBtn('delete')" title="Delete (←)" aria-label="Delete">✕</button>
-    <button class="round small" onclick="undoLast()" title="Cancel delete / undo last keep (Backspace)" aria-label="Cancel delete or undo last keep">↺</button>
     <button class="round keep" onclick="swipeBtn('keep')" title="Keep (→)" aria-label="Keep">✓</button>
   </div>
-  <div class="muted" style="font-size:12px;">Swipe left to delete (3 s to cancel), right to keep. ↺ cancels a delete or undoes a keep. Arrow keys work too.</div>
+  <div class="muted" style="font-size:12px;">Swipe left to delete (3 s to cancel), right to keep. Arrow keys work too, Esc cancels.</div>
 </div>
 
 <div id="list-view" hidden>
@@ -194,7 +192,7 @@
 <div class="modal-overlay hidden" id="intro-modal">
   <div class="modal" style="width:min(440px,92vw);">
     <div class="modal-title" style="color:var(--warn)">Before you swipe</div>
-    <p style="margin-bottom:10px;"><b style="color:var(--danger)">← Swipe left deletes</b> after a 3-second countdown: tap Cancel (or ↺) to stop it.
+    <p style="margin-bottom:10px;"><b style="color:var(--danger)">← Swipe left deletes</b> after a 3-second countdown: tap Cancel to stop it.
       <span id="intro-mode"></span></p>
     <p style="margin-bottom:10px;"><b style="color:var(--success)">Swipe right →</b> keeps it: nothing in Radarr, Sonarr or on disk changes.</p>
     <p class="muted" style="font-size:12px;">Change this any time under ⚙ Options.</p>
@@ -242,7 +240,7 @@ const KIND = {movie: 'Movie', series: 'Series', season: 'Season'};  // a lookup,
 const sum = list => list.reduce((a, i) => a + i.size, 0);
 const FIELDS = ['source', 'folder', 'status', 'kind', 'genre', 'xgenre', 'rating', 'maxrating', 'sort', 'show', 'q'];
 const saved = JSON.parse(localStorage.getItem('erasarr-review') || '{}');
-let items = [], selected = new Set(), undoStack = [], pending = [], expanded = new Set();
+let items = [], selected = new Set(), pending = [], expanded = new Set();
 // a show and one of its seasons both picked: the show covers the season
 const dedupe = list => { const keys = new Set(list.map(i => i.key)); return list.filter(i => !keys.has(i.parent)); };
 // phone or tablet (touch screen) → swipe first and filters folded away; desktop → list
@@ -356,12 +354,11 @@ function fly(el, item, d) {
   el.dataset.dir = d;
   stats.kept++; saveStats();
   el.style.transform = `translateX(${d === 'keep' ? '' : '-'}120vw) rotate(${d === 'keep' ? 30 : -30}deg)`;
-  undoStack.push(item);
   setTimeout(() => decide([item], d), 200);
 }
 
 const DELETE_DELAY = 3000;  // ms to change your mind after a swipe left
-let cancelDelete = null;   // set while that countdown runs (Cancel button, ↺, Backspace)
+let cancelDelete = null;   // set while that countdown runs (Cancel button, Esc)
 
 async function countdown(box) {
   box.innerHTML = `<h4>Deleting in <span class="cd-n">3</span>…</h4><div class="cd-bar"></div>
@@ -464,13 +461,12 @@ function swipeBtn(d) {
   if (item && top.classList.contains('swipe-card')) fly(top, item, d);
 }
 
-function undoLast() { if (cancelDelete) return cancelDelete(); const i = undoStack.pop(); if (i) { stats.kept--; saveStats(); decide([i], null); } }
 
 document.addEventListener('keydown', e => {
   if (view !== 'swipe' || e.target.matches('input, select, textarea') || document.querySelector('.modal-overlay:not(.hidden)')) return;
   if (e.key === 'ArrowLeft') swipeBtn('delete');
   else if (e.key === 'ArrowRight') swipeBtn('keep');
-  else if (e.key === 'Backspace') { e.preventDefault(); undoLast(); }
+  else if (e.key === 'Escape' && cancelDelete) cancelDelete();
 });
 
 /* ── Decisions + delete ── */
@@ -501,7 +497,7 @@ function askDelete(list, run = doDelete) {
   if (!list.length) return;
   pending = list; confirmed = run;
   if (list.length === 1 && !opts.confirm) return run(true);  // true: not asked → swipe shows the cancellable countdown
-  $('del-text').textContent = `${list.length} item(s), ${fmtSize(sum(list))}, will be removed from Radarr/Sonarr and their files deleted from disk. This cannot be undone.`;
+  $('del-text').textContent = `${list.length} item(s), ${fmtSize(sum(list))}, will have their files deleted from disk. This cannot be undone.`;
   $('del-names').innerHTML = list.slice(0, 10).map(i => `<li>${esc(i.title)} <span class="muted">${esc(i.year)}</span></li>`).join('')
     + (list.length > 10 ? `<li class="muted">…and ${list.length - 10} more</li>` : '');
   $('del-how').textContent = opts.mode === 'remove' ? 'Mode: remove from Radarr/Sonarr' + (opts.exclude ? ' + import list exclusion' : '')
