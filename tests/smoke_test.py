@@ -463,6 +463,7 @@ def two_factor():
     call("/logout")
     code, _, loc = call("/login", {"username": "admin", "password": "smoke-pass-123"})
     ok(code == 302 and loc.endswith("/login/2fa") and call("/")[0] == 302, "login with password only → asks for code, not logged in")
+    ok('href="/logout">← Back to login' in call("/login/2fa")[1], "2FA page: back to login")
     code, body, _ = call("/login/2fa", {"code": totp(secret, step)})
     ok(code == 200 and "just used" in body, "2FA: code already used can't be replayed, says so")
     code, body, _ = call("/login/2fa", {"code": "000000"})
