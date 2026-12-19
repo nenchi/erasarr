@@ -10,7 +10,7 @@
   <button class="btn btn-sm" id="v-small" onclick="setView('small')" title="Small posters">▦ Posters</button>
   <button class="btn btn-sm" id="v-large" onclick="setView('large')" title="Large posters">▣ Large</button>
 </div>
-<button class="btn btn-ghost btn-sm" onclick="$('opts').hidden = !$('opts').hidden" title="Delete options">⚙ Options</button>
+<button class="btn btn-ghost btn-sm" onclick="$('opts').classList.remove('hidden')" title="Delete options">⚙ <span id="opts-sum">Options</span></button>
 <button class="btn btn-ghost btn-sm" onclick="load()" title="Reload from Radarr/Sonarr">↻ Refresh</button>
 {% endblock %}
 {% block extra_head %}
@@ -119,7 +119,17 @@
 .row.season { padding-left: 64px; grid-template-columns: 24px minmax(0,1fr) 70px 56px 80px 84px; }
 .row.season .noimg { display: none; }
 .exp { background: none; border: 1px solid var(--border); color: var(--muted); border-radius: 4px; font-size: 11px; padding: 1px 6px; margin-left: 6px; cursor: pointer; }
-.mode { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.opt-h { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 14px 0 8px; }
+.mode-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mode-card { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 12px 12px 12px 36px; border: 1px solid var(--border);
+  border-radius: 6px; cursor: pointer; font-size: 12px; color: var(--muted); line-height: 1.4; }
+.mode-card b { font-size: 14px; font-weight: 500; color: var(--text); }
+.mode-card input { position: absolute; left: 12px; top: 14px; accent-color: var(--accent); }
+.mode-card:has(input:checked) { border-color: var(--accent); background: rgba(79,156,249,.07); }
+.mode-card .tag { align-self: flex-start; font-size: 10px; padding: 1px 7px; border-radius: 99px; background: var(--success); color: #fff; }
+#exclude-row { margin-top: 8px; }
+.opt-note { font-size: 11px; color: var(--muted); margin-top: 8px; }
+@media (max-width: 560px) { .mode-cards { grid-template-columns: 1fr; } }
 .row img, .row .noimg { width: 40px; height: 60px; object-fit: cover; border-radius: 2px; background: var(--surface2); }
 .row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .sub { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -165,28 +175,6 @@
 </div>
 </details>
 
-<div class="card" id="opts" hidden style="max-width:640px;">
-  <div class="card-title">Delete options</div>
-    <div class="radio-group mode" onchange="saveOpts()">
-      <label class="radio-item"><input type="radio" name="mode" id="mode-unmonitor" value="unmonitor" checked>
-        <span><div class="radio-label">Delete files + unmonitor</div>
-        <div class="radio-desc">Stays in Radarr/Sonarr with its history, unmonitored so nothing downloads again</div></span></label>
-      <label class="radio-item"><input type="radio" name="mode" id="mode-remove" value="remove">
-        <span><div class="radio-label">Remove from Radarr/Sonarr</div>
-        <div class="radio-desc">Removes the entry and its files. Seasons are always files + unmonitor.</div>
-        <label class="check-item" style="padding:8px 0 0;"><input type="checkbox" id="del-exclude">
-          <span class="check-item-sub">Add import list exclusion — lists won't add it back</span></label></span></label>
-    </div>
-  <div class="toggle-row" style="margin-top:8px;">
-    <div><div class="toggle-label">Countdown before deleting</div><div class="toggle-desc">Swipe left (or picked seasons): 3 seconds to cancel before anything is deleted. Off = deletes immediately</div></div>
-    <label class="toggle-switch"><input type="checkbox" id="opt-countdown" onchange="saveOpts()"><span class="toggle-track"></span></label>
-  </div>
-  <div class="toggle-row">
-    <div><div class="toggle-label">Also confirm single deletions</div><div class="toggle-desc">Deleting several items always asks first; this asks for one item too</div></div>
-    <label class="toggle-switch"><input type="checkbox" id="opt-confirm" onchange="saveOpts()"><span class="toggle-track"></span></label>
-  </div>
-</div>
-
 <div class="marked" id="marked" hidden>
   <span>🗑 <b id="marked-n"></b> marked for deletion · <span id="marked-size"></span></span>
   <span style="flex:1"></span>
@@ -218,6 +206,35 @@
     <button class="btn btn-ghost btn-sm" onclick="bulk('delete')">✕ Mark delete</button>
     <button class="btn btn-ghost btn-sm" onclick="bulk(null)">↺ Forget</button>
     <button class="btn btn-danger btn-sm" onclick="askDelete(dedupe(selItems()))">🗑 Delete now</button>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="opts" onclick="if (event.target === this) closeOpts()">
+  <div class="modal" style="width:min(620px,94vw);">
+    <button class="modal-close" onclick="closeOpts()" aria-label="Close">✕</button>
+    <div class="modal-title">Delete options</div>
+    <div class="opt-h">When you delete something</div>
+    <div class="mode-cards" onchange="saveOpts()">
+      <label class="mode-card"><input type="radio" name="mode" id="mode-unmonitor" value="unmonitor">
+        <b>Delete files, keep entry</b><span class="tag">Recommended</span>
+        <span>Files are deleted. It stays in Radarr/Sonarr, unmonitored, with its history, so nothing downloads again.</span></label>
+      <label class="mode-card"><input type="radio" name="mode" id="mode-remove" value="remove">
+        <b>Remove from Radarr/Sonarr</b>
+        <span>The entry and its files are removed. History is gone; it can be added again later.</span></label>
+    </div>
+    <label class="check-item" id="exclude-row"><input type="checkbox" id="del-exclude" onchange="saveOpts()">
+      <span><span class="check-item-label">Add import list exclusion</span><br><span class="check-item-sub">Import lists won't add it back</span></span></label>
+    <div class="opt-note">Seasons are always "delete files, keep entry": the show stays. Items only on Jellyfin/Emby are deleted there.</div>
+    <div class="opt-h">Safety</div>
+    <div class="toggle-row">
+      <div><div class="toggle-label">3-second countdown</div><div class="toggle-desc">After swiping left or deleting seasons, time to cancel. Off = deletes immediately</div></div>
+      <label class="toggle-switch"><input type="checkbox" id="opt-countdown" onchange="saveOpts()"><span class="toggle-track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <div><div class="toggle-label">Confirm single deletions</div><div class="toggle-desc">Deleting several items always asks first; this asks for one item too</div></div>
+      <label class="toggle-switch"><input type="checkbox" id="opt-confirm" onchange="saveOpts()"><span class="toggle-track"></span></label>
+    </div>
+    <div class="modal-footer"><button class="btn btn-primary" onclick="closeOpts()">Done</button></div>
   </div>
 </div>
 
@@ -504,6 +521,7 @@ function swipeBtn(d) {
 
 
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('opts').classList.contains('hidden')) return closeOpts();
   if (view !== 'swipe' || e.target.matches('input, select, textarea') || document.querySelector('.modal-overlay:not(.hidden)')) return;
   if (e.key === 'ArrowLeft') swipeBtn('delete');
   else if (e.key === 'ArrowRight') swipeBtn('keep');
@@ -528,13 +546,19 @@ function saveOpts() {
   opts.mode = $('mode-remove').checked ? 'remove' : 'unmonitor';
   opts.exclude = $('del-exclude').checked; opts.confirm = $('opt-confirm').checked; opts.countdown = $('opt-countdown').checked;
   hint();
-  $('del-exclude').disabled = opts.mode !== 'remove';
+  showOpts();
   localStorage.setItem('erasarr-delete-opts', JSON.stringify(opts));
 }
 opts.countdown ??= true;  // older saved options had no such key: countdown on
 $('mode-' + opts.mode).checked = true; $('del-exclude').checked = opts.exclude; $('opt-confirm').checked = opts.confirm;
 $('opt-countdown').checked = opts.countdown;
-$('del-exclude').disabled = opts.mode !== 'remove';
+// the exclusion only exists for "remove"; the toolbar button names the current mode
+function showOpts() {
+  $('exclude-row').hidden = opts.mode !== 'remove';
+  $('opts-sum').textContent = opts.mode === 'remove' ? (opts.exclude ? 'Remove + exclude' : 'Remove from arr') : 'Files + unmonitor';
+}
+function closeOpts() { $('opts').classList.add('hidden'); }
+showOpts();
 
 let confirmed = doDelete;
 function askDelete(list, run = doDelete) {

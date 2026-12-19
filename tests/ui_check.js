@@ -34,7 +34,7 @@ if (/\{[{%#]/.test(js0)) { console.log('FAIL: Jinja syntax ({{ {% {#) inside the
 const assert = require('assert');
 async function reviewChecks() {
   eval(src.split('<script>')[1].split('</script>')[0] + `
-  ;globalThis.T = { filtered, setView, renderList, paging: (n, p) => { perPage = n; page = p; }, swipeDelete, fly, dropDeleted, stats, get items() { return items; }, opts, askDelete, bulk, selected, cancel: () => cancelDelete && cancelDelete(), get confirmed() { return confirmed; } };`);
+  ;globalThis.T = { filtered, setView, saveOpts, renderList, paging: (n, p) => { perPage = n; page = p; }, swipeDelete, fly, dropDeleted, stats, get items() { return items; }, opts, askDelete, bulk, selected, cancel: () => cancelDelete && cancelDelete(), get confirmed() { return confirmed; } };`);
   await new Promise(r => setImmediate(r));
   const t = T, keys = l => l.map(i => i.key);
   assert.deepStrictEqual(keys(t.filtered(true)), ['movie:r1:1', 'series:n1:5', 'movie:r1:2', 'media:s1:x'], 'deck: undecided, largest first, no seasons');
@@ -54,6 +54,12 @@ async function reviewChecks() {
   assert.strictEqual((els.rows.innerHTML.match(/class="tile /g) || []).length, t.filtered(false).length, 'one tile per item');
   assert.ok(els.rows.innerHTML.includes('src="/api/poster/s1/x"') && els.rows.innerHTML.includes('data-key="series:n1:5"'), 'tile poster + checkbox key');
   t.setView('list'); assert.ok(!els.rows.innerHTML.includes('class="tile ') && els.rows.innerHTML.includes('class="row '), 'list rows again');
+  // delete options: exclusion row only for "remove", toolbar button names the mode
+  assert.ok(els['exclude-row'].hidden && els['opts-sum'].textContent === 'Files + unmonitor', 'options: default mode shown, no exclusion row');
+  mk('mode-remove').checked = true; mk('del-exclude').checked = true; t.saveOpts();
+  assert.ok(!els['exclude-row'].hidden && els['opts-sum'].textContent === 'Remove + exclude' && t.opts.mode === 'remove' && t.opts.exclude, 'options: remove + exclude');
+  els['mode-remove'].checked = false; els['del-exclude'].checked = false; t.saveOpts();
+  assert.ok(els['exclude-row'].hidden && t.opts.mode === 'unmonitor', 'options: back to default');
   // pages: N per page, page controls, last page clamps after the list shrinks
   t.paging(2, 0); t.setView('list'); t.paging(2, 0); t.renderList();
   const nRows = () => (els.rows.innerHTML.match(/class="row /g) || []).length, total = t.filtered(false).length;
