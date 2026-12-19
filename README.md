@@ -28,6 +28,8 @@ No Trakt.tv required. Reads watch history directly from your media server.
      that on.
    - Decisions (keep/delete) are remembered; ✕ Finish shows the space freed per folder.
    - Items only on Jellyfin/Emby are listed with a badge and deleted through the media server.
+   - Don't need it? Turn it off under *Actions → Library Review* (or ⚙ Options): it leaves the menu, your library
+     is never loaded and the saved decisions are deleted, until you turn it on again.
    - Try it on sample data: `docker compose -f docker-compose.demo.yml up --build -d` (fake Radarr, Sonarr,
      Jellyfin and Emby).
 9. Optional **two-factor login** (TOTP, any authenticator app) under *Account & 2FA*

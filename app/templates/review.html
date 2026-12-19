@@ -236,6 +236,12 @@
       <div><div class="toggle-label">Confirm single deletions</div><div class="toggle-desc">Deleting several items always asks first; this asks for one item too</div></div>
       <label class="toggle-switch"><input type="checkbox" id="opt-confirm" onchange="saveOpts()"><span class="toggle-track"></span></label>
     </div>
+    <div class="opt-h">Library Review</div>
+    <form method="POST" action="/settings" onsubmit="return confirm('Turn off Library Review? Your saved keep/delete decisions are deleted and it disappears from the menu. Turn it back on under Actions.')">
+      <input type="hidden" name="action" value="save_review">
+      <button class="btn btn-ghost btn-sm" type="submit">Turn off Library Review</button>
+      <span class="opt-note">Hidden from the menu, the library is not loaded, saved decisions are deleted. Back on: Actions → Library Review.</span>
+    </form>
     <div class="modal-footer"><button class="btn btn-primary" onclick="closeOpts()">Done</button></div>
   </div>
 </div>

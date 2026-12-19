@@ -38,7 +38,7 @@ logger = logging.getLogger("erasarr.web")
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 DB_FILE = os.path.join(DATA_DIR, "erasarr.db")
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.1.0"
 
 os.makedirs(DATA_DIR, exist_ok=True)
 
@@ -47,7 +47,12 @@ app.secret_key = os.environ.get("SECRET_KEY", secrets.token_hex(32))
 
 @app.context_processor
 def inject_version():
-    return {"app_version": APP_VERSION}
+    return {"app_version": APP_VERSION, "review_enabled": review_enabled}
+
+
+def review_enabled() -> bool:
+    """Library Review can be turned off (Actions page): menu hidden, its pages and API refused, the library never loaded."""
+    return load_config().get("review_enabled", True)
 
 @app.template_filter("compact")
 def compact_number(n):
@@ -420,6 +425,14 @@ def check_setup():
         return
     if user_count() == 0:
         return redirect(url_for("register"))
+    if request.endpoint in REVIEW_ENDPOINTS and not review_enabled():
+        if request.endpoint == "review":
+            flash("Library Review is turned off (Actions → Library Review)", "error")
+            return redirect(url_for("settings"))
+        return jsonify({"ok": False, "error": "Library Review is turned off"}), 404
+
+
+REVIEW_ENDPOINTS = ("review", "api_library", "api_decisions", "api_review_delete", "api_poster")
 
 
 # ─────────────────────────────────────────────
@@ -1051,6 +1064,14 @@ def settings():
             save_config(cfg)
             reschedule(cfg)
             flash("Schedule saved", "success")
+
+        elif action == "save_review":
+            cfg["review_enabled"] = request.form.get("review_enabled") == "1"
+            save_config(cfg)
+            if not cfg["review_enabled"]:  # off = start fresh next time: saved keep/delete decisions are deleted
+                with get_db() as conn:
+                    conn.execute("DELETE FROM decisions")
+            flash("Library Review turned on" if cfg["review_enabled"] else "Library Review turned off, its saved decisions deleted. Turn it back on here, under Library Review", "success")
 
         return redirect(url_for("settings"))
 

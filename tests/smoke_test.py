@@ -516,6 +516,22 @@ def review():
        "season delete (even with mode 'remove'): only S02 unmonitored + its file deleted, show stays")
 
 
+def review_toggle():
+    """Library Review off: menu entry gone, page redirects to Actions, API refused (library not loaded); on again."""
+    call("/api/decisions", json_body={"decision": "keep", "items": [{"key": "movie:r1:1", "title": "x"}]})
+    call("/settings", {"action": "save_review"})  # unchecked box = off
+    code, _, loc = call("/review")
+    ok(code == 302 and loc.endswith("/settings"), "review off: page redirects to Actions")
+    ok(call("/api/library")[0] == 404 and call("/api/review/delete", json_body={"keys": ["movie:r1:1"]})[0] == 404,
+       "review off: library and delete API refused")
+    ok('href="/review"' not in call("/")[1], "review off: not in the menu")
+    call("/settings", {"action": "save_review", "review_enabled": "1"})
+    code, body, _ = call("/api/library")
+    ok(call("/review")[0] == 200 and code == 200 and 'href="/review"' in call("/")[1], "review on again")
+    ok(not [i for i in json.loads(body)["items"] if i["decision"] or any(x["decision"] for x in i.get("seasons", []))],
+       "review off deleted the saved decisions")
+
+
 def cli():
     if not CLI:
         return print("skip CLI (set CLI=... to test cli.py)")
@@ -543,6 +559,7 @@ def main():
     two_factor()
     monitor(config(*servers))
     review()
+    review_toggle()
     cli()
     code, _, _ = call("/logout")
     ok(code == 302 and call("/")[0] == 302 and call("/api/state")[0] == 302, "logout")
