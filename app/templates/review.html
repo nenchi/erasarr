@@ -63,6 +63,9 @@
 .pick-btns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .pick-btns .btn-ghost { color: #fff; border-color: #888; }
 .tap-hint { display: inline-block; font-size: 11px; margin-bottom: 6px; padding: 2px 8px; border: 1px solid rgba(255,255,255,.5); border-radius: 99px; }
+.loading { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 40px 16px;
+  text-align: center; height: 100%; border: 2px dashed var(--border); border-radius: 8px; }
+.spin.big { width: 34px; height: 34px; border-width: 3px; border-color: var(--border); border-top-color: var(--accent); }
 .spin { width: 12px; height: 12px; border: 2px solid #666; border-top-color: #fff; border-radius: 50%; display: inline-block; animation: spin .7s linear infinite; flex-shrink: 0; }
 .swipe-card.gone { transition: transform .4s, opacity .4s; transform: scale(.6) translateY(40px) !important; opacity: 0; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -83,7 +86,7 @@
   padding: 6px 12px; border-bottom: 1px solid var(--border); border-left: 3px solid transparent; }
 .row-head { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
 .row { cursor: pointer; }
-.row:hover { background: rgba(255,255,255,.03); }
+.row:hover { background: var(--hover); }
 .row.sel { background: rgba(79,156,249,.1); }
 .row.d-delete { border-left-color: var(--danger); }
 .row.d-keep { border-left-color: var(--success); }
@@ -309,11 +312,15 @@ function card(i) {
       <p>${esc(i.overview)}</p></div></div>`;
 }
 
-let busy = false;  // a swipe delete is running: the deck stays put until it's done
+let busy = false, loadingSince = 0;  // loadingSince: library request running (ms timestamp)
+const loadingHtml = () => `<div class="loading"><span class="spin big"></span><b>Preparing your library…</b>
+  <span class="muted">Reading Radarr, Sonarr and media servers — ${Math.floor((Date.now() - loadingSince) / 1000)} s</span>
+  <span class="muted" style="font-size:11px;">Large libraries can take a while; this page stays usable.</span></div>`;  // a swipe delete is running: the deck stays put until it's done
 
 function renderDeck() {
   if (busy) return;
   const list = filtered(true), deck = $('deck');
+  if (loadingSince) { $('deck-count').textContent = ''; deck.innerHTML = loadingHtml(); return; }
   $('deck-count').textContent = `${list.length} left to review`;
   if (!list.length) { deck.innerHTML = `<div class="deck-empty">${items.length ? 'Nothing left to review with these filters 🎉' : 'No items'}</div>`; return; }
   deck.innerHTML = list.slice(0, 2).reverse().map(card).join('');
@@ -435,12 +442,14 @@ async function swipeDelete(el, item, withCountdown, seasonKeys = null) {
     box.insertAdjacentHTML('beforeend', res === true ? '<h4 class="ok" style="margin-top:8px;">Done</h4>' : '');
     await new Promise(r => setTimeout(r, res === true ? 1200 : 2500));
   } else if (res === true) {
+    toast(`${item.title}: ${item.noarr ? 'deleted on ' + item.instance : opts.mode === 'remove' ? 'removed from ' + app : 'files deleted, unmonitored'}`);
     box.insertAdjacentHTML('beforeend', '<h4 class="ok" style="margin-top:8px;">Done</h4>');
     await new Promise(r => setTimeout(r, 900));
     el.classList.add('gone');
     await new Promise(r => setTimeout(r, 400));
   } else {
     box.insertAdjacentHTML('beforeend', '<div style="margin-top:8px;">Kept in the "marked for deletion" list to retry.</div>');
+    toast(`${item.title}: delete failed — ${res}. It's in the "marked for deletion" list.`, 'error');
     await new Promise(r => setTimeout(r, 2500));
     if (items.includes(item)) await decide([item], 'delete');
   }
@@ -470,7 +479,7 @@ async function decide(list, d) {
   list.forEach(i => i.decision = d);
   render();
   const r = await post('/api/decisions', {decision: d, items: list.map(i => ({key: i.key, title: i.title}))});
-  if (!r.ok) { list.forEach((i, n) => i.decision = prev[n]); render(); alert('Saving failed: ' + (r.error || 'session expired?')); }
+  if (!r.ok) { list.forEach((i, n) => i.decision = prev[n]); render(); toast('Saving failed: ' + (r.error || 'session expired? Reload the page'), 'error'); }
 }
 
 function selItems() { return items.filter(i => selected.has(i.key)); }
@@ -518,15 +527,18 @@ function showStats() {
 }
 function resetStats() { stats.deleted = []; stats.kept = 0; saveStats(); $('stats-modal').classList.add('hidden'); }
 
+const titleOf = key => (items.find(i => i.key === key) || {}).title || key;
+
 function dropDeleted(keys) {
   const gone = new Set(keys);
-  items.filter(i => gone.has(i.key)).forEach(i => stats.deleted.push({title: i.title, size: i.size,
-    folder: i.folder || items.find(p => p.key === i.parent)?.folder || ''}));
+  const removed = items.filter(i => gone.has(i.key));
+  removed.forEach(i => stats.deleted.push({title: i.title, size: i.size, folder: i.folder || items.find(p => p.key === i.parent)?.folder || ''}));
   saveStats();
   // a deleted season shrinks its show; a show with nothing left on disk drops out (like the library does)
   items.filter(i => gone.has(i.key) && i.parent).forEach(i => { const p = items.find(x => x.key === i.parent); if (p) p.size -= i.size; });
   items = items.filter(i => !gone.has(i.key) && !gone.has(i.parent) && i.size > 0);
   gone.forEach(k => selected.delete(k));
+  return sum(removed);  // bytes freed
 }
 
 async function doDelete() {
@@ -534,13 +546,17 @@ async function doDelete() {
   $('status').textContent = `Deleting ${pending.length} item(s)…`;
   const r = await post('/api/review/delete', {keys: pending.map(i => i.key), mode: opts.mode, exclude: opts.mode === 'remove' && opts.exclude});
   $('status').textContent = r.deleted ? `Deleted ${r.deleted.length} item(s)` : '';
-  dropDeleted(r.deleted || []);
+  const failedTitles = (r.failed || []).map(f => `${titleOf(f.key)}: ${f.error}`);  // before the list changes
+  const freed = dropDeleted(r.deleted || []);
   render();
-  if (!r.ok) alert('Some deletions failed:\n' + ((r.failed || []).map(f => `${f.key}: ${f.error}`).join('\n') || r.error));
+  const n = (r.deleted || []).length;
+  if (n) toast(`Deleted ${n} item${n > 1 ? 's' : ''} — ${fmtSize(freed)} freed`);
+  if (!r.ok) toast('Some deletions failed:\n' + (failedTitles.join('\n') || r.error), 'error');
 }
 
 /* ── List ── */
 function renderList() {
+  if (loadingSince) { $('rows').innerHTML = loadingHtml(); $('list-count').textContent = ''; return; }
   const list = filtered(false);
   $('list-count').textContent = `${list.length} items · ${fmtSize(sum(list))}`;
   $('rows').innerHTML = list.map(i => row(i) + (expanded.has(i.key) ? items.filter(s => s.parent === i.key).map(row).join('') : '')).join('')
@@ -577,9 +593,13 @@ $('rows').onchange = e => {
 $('all').onchange = e => { filtered(false).forEach(i => e.target.checked ? selected.add(i.key) : selected.delete(i.key)); renderList(); };
 
 async function load() {
-  $('status').textContent = 'Loading library from Radarr/Sonarr…';
+  $('status').textContent = '';
+  loadingSince = Date.now();
+  render();
+  const tick = setInterval(() => loadingSince && render(), 1000);
   try {
     const d = await (await fetch('/api/library')).json();
+    loadingSince = 0; clearInterval(tick);
     items = d.items.flatMap(i => [i, ...(i.seasons || []).map(s => ({...s, kind: 'season', parent: i.key,
       title: `${i.title} — ${s.n ? 'Season ' + s.n : 'Specials'}`, year: '', genres: i.genres, rating: i.rating,
       poster: '', overview: '', added: i.added}))]);
@@ -595,7 +615,9 @@ async function load() {
       ? '⚠ No library connected yet. Add and enable Radarr/Sonarr under <a href="/arr">Arr Apps</a>, or Jellyfin/Emby under <a href="/servers">Media Servers</a>, then come back.'
       : d.errors.length ? '⚠ Could not read: ' + esc(d.errors.join(' · '))
       : items.length ? '' : 'Connected, but no movies or shows with files on disk were found.';
+    if (d.items.length) toast(`Library ready: ${d.items.filter(i => i.kind !== 'season').length} movies and shows`, 'info');
   } catch (e) { $('status').textContent = '⚠ Could not load the library: ' + e.message; }
+  loadingSince = 0; clearInterval(tick);
   render();
 }
 

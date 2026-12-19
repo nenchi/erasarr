@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#2a2a2a">
+<meta name="theme-color" content="#2a2a2a" id="theme-color">
 <title>{% block title %}Erasarr{% endblock %}</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='#1c2030'/%3E%3Cpath d='M14 50h36' stroke='#4f9cf9' stroke-opacity='.35' stroke-width='3' stroke-linecap='round' stroke-dasharray='2 5'/%3E%3Cpath d='M15.49 32.10 L36.94 14.11 A4 4 0 0 1 42.57 14.60 L49.00 22.26 A4 4 0 0 1 48.51 27.90 L27.06 45.89 A4 4 0 0 1 21.43 45.40 L15.00 37.74 A4 4 0 0 1 15.49 32.10 Z' fill='#4f9cf9'/%3E%3Cpath d='M15.49 32.10 L21.62 26.96 L33.19 40.75 L27.06 45.89 A4 4 0 0 1 21.43 45.40 L15.00 37.74 A4 4 0 0 1 15.49 32.10 Z' fill='#e8edf7'/%3E%3Cpath d='M21.62 26.96 L33.19 40.75' stroke='#1c2030' stroke-width='2'/%3E%3C/svg%3E">
 <style>
@@ -24,6 +24,11 @@
   --muted: #909293;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --sans: Roboto, "open sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --chrome: #2a2a2a;        /* header + sidebar */
+  --chrome-text: #e1e2e3;
+  --chrome-muted: #6b6e70;
+  --chrome-active: #333333;
+  --hover: rgba(255,255,255,.03);
   --header-h: 60px;
   --side-w: 210px;
   color-scheme: dark;
@@ -41,42 +46,46 @@ html[data-theme="light"] {
   --text: #515253;
   --fg: #515253;
   --muted: #8a8f96;
+  --chrome: #ffffff;
+  --chrome-text: #515253;
+  --chrome-muted: #8a8f96;
+  --chrome-active: #eef1f5;
+  --hover: rgba(0,0,0,.035);
   color-scheme: light;
 }
-html[data-theme="light"] .table tr:hover td { background: rgba(0,0,0,.03); }
 [hidden] { display: none !important; }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html { scroll-behavior: smooth; overflow-x: hidden; }
 body { background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; min-height: 100vh; overflow-x: hidden; }
 
-/* Header — always dark, like the arr apps */
+/* Header + sidebar: dark like the arr apps, light in light mode */
 .header {
   position: fixed; top: 0; left: 0; right: 0; height: var(--header-h); z-index: 200;
-  background: #2a2a2a; color: #e1e2e3; display: flex; align-items: center; gap: 12px; padding-right: 16px;
-  box-shadow: 0 0 8px rgba(0,0,0,.4);
+  background: var(--chrome); color: var(--chrome-text); display: flex; align-items: center; gap: 12px; padding-right: 16px;
+  box-shadow: 0 0 8px rgba(0,0,0,.25); border-bottom: 1px solid var(--border);
 }
-.header-logo { width: var(--side-w); display: flex; align-items: center; gap: 10px; padding-left: 20px; color: #fff; text-decoration: none; font-size: 18px; font-weight: 500; }
+.header-logo { width: var(--side-w); display: flex; align-items: center; gap: 10px; padding-left: 20px; color: var(--chrome-text); text-decoration: none; font-size: 18px; font-weight: 500; }
 .header-logo img { width: 32px; height: 32px; }
 .header-spacer { flex: 1; }
-.header-btn { background: none; border: 0; color: #e1e2e3; font-size: 18px; cursor: pointer; padding: 8px 10px; border-radius: 4px; text-decoration: none; line-height: 1; }
+.header-btn { background: none; border: 0; color: var(--chrome-text); font-size: 18px; cursor: pointer; padding: 8px 10px; border-radius: 4px; text-decoration: none; line-height: 1; }
 .header-btn:hover { color: var(--accent); }
-.header-user { font-size: 13px; color: #909293; }
+.header-user { font-size: 13px; color: var(--chrome-muted); }
 
 /* Sidebar */
 .sidebar {
   position: fixed; top: var(--header-h); bottom: 0; left: 0; width: var(--side-w); z-index: 150;
-  background: #2a2a2a; overflow-y: auto; transition: transform .2s; display: flex; flex-direction: column;
+  background: var(--chrome); border-right: 1px solid var(--border); overflow-y: auto; transition: transform .2s; display: flex; flex-direction: column;
 }
 .sidebar-nav { flex: 1; padding: 10px 0; }
-.nav-label { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: #6b6e70; padding: 14px 24px 6px; }
+.nav-label { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--chrome-muted); padding: 14px 24px 6px; }
 .nav-item {
   display: flex; align-items: center; gap: 12px; padding: 12px 24px; border-left: 3px solid transparent;
-  color: #e1e2e3; text-decoration: none; font-size: 14px;
+  color: var(--chrome-text); text-decoration: none; font-size: 14px;
 }
 .nav-item:hover { color: var(--accent); }
-.nav-item.active { border-left-color: var(--accent); color: var(--accent); background: #333; }
+.nav-item.active { border-left-color: var(--accent); color: var(--accent); background: var(--chrome-active); }
 .nav-icon { font-size: 15px; width: 18px; text-align: center; }
-.sidebar-footer { padding: 14px 24px; font-size: 12px; color: #6b6e70; }
+.sidebar-footer { padding: 14px 24px; font-size: 12px; color: var(--chrome-muted); }
 
 /* Main + page toolbar */
 .main { margin-left: var(--side-w); padding-top: var(--header-h); min-height: 100vh; min-width: 0; transition: margin-left .2s; }
@@ -215,7 +224,7 @@ input:checked + .toggle-track::after { transform: translateX(20px); }
 }
 .table td { padding: 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
 .table tr:last-child td { border-bottom: none; }
-.table tr:hover td { background: rgba(255,255,255,.02); }
+.table tr:hover td { background: var(--hover); }
 
 /* Badges */
 .badge {
@@ -379,10 +388,22 @@ details[open] > summary > span:last-child { transform: rotate(180deg); display: 
 body.sidebar-collapsed .sidebar { transform: translateX(calc(-1 * var(--side-w))); }
 body.sidebar-collapsed .main { margin-left: 0; }
 
+/* Toasts */
+#toasts { position: fixed; right: 16px; bottom: 16px; z-index: 2000; display: flex; flex-direction: column; gap: 8px; max-width: min(380px, calc(100vw - 32px)); }
+.toast { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 4px; background: var(--surface); color: var(--text);
+  border-left: 4px solid var(--success); box-shadow: 0 4px 16px rgba(0,0,0,.35); font-size: 13px; white-space: pre-line; animation: toast-in .25s; transition: opacity .3s, transform .3s; }
+.toast span { flex: 1; }
+.toast button { background: none; border: 0; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
+.toast-error { border-left-color: var(--danger); }
+.toast-info { border-left-color: var(--accent); }
+.toast.out { opacity: 0; transform: translateX(30px); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(10px); } }
+@media (max-width: 768px) { #toasts { left: 16px; right: 16px; top: calc(var(--header-h) + 8px); bottom: auto; max-width: none; } }
+
 /* Auth pages (login, 2FA, register) */
 .auth-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
 .auth-card { width: 100%; max-width: 380px; background: var(--surface); border-radius: 4px; box-shadow: 0 0 20px rgba(0,0,0,.4); overflow: hidden; }
-.auth-head { background: #2a2a2a; border-bottom: 3px solid var(--accent); padding: 22px; text-align: center; color: #fff; font-size: 22px; display: flex; gap: 10px; align-items: center; justify-content: center; }
+.auth-head { background: var(--chrome); border-bottom: 3px solid var(--accent); padding: 22px; text-align: center; color: var(--chrome-text); font-size: 22px; display: flex; gap: 10px; align-items: center; justify-content: center; }
 .auth-head img { width: 40px; height: 40px; }
 .auth-body { padding: 24px; }
 .auth-body h2 { font-size: 16px; font-weight: 500; margin-bottom: 16px; }
@@ -419,7 +440,22 @@ body.sidebar-collapsed .main { margin-left: 0; }
 }
 </style>
 {% block extra_head %}{% endblock %}
-<script>document.documentElement.setAttribute('data-theme', localStorage.getItem('erasarr-theme') || 'dark');</script>
+<script>
+document.documentElement.setAttribute('data-theme', localStorage.getItem('erasarr-theme') || 'dark');
+// toast notifications for any page: toast('Saved'), toast('Failed: …', 'error'); errors stay until closed
+function toast(msg, kind) {
+  let box = document.getElementById('toasts');
+  if (!box) { box = document.createElement('div'); box.id = 'toasts'; box.setAttribute('aria-live', 'polite'); document.body.appendChild(box); }
+  const t = document.createElement('div');
+  t.className = 'toast toast-' + (kind || 'success');
+  t.innerHTML = '<span></span><button aria-label="Close">×</button>';
+  t.firstChild.textContent = msg;
+  const close = () => { t.classList.add('out'); setTimeout(() => t.remove(), 300); };
+  t.lastChild.onclick = close;
+  box.appendChild(t);
+  if (kind !== 'error') setTimeout(close, 5000);
+}
+</script>
 </head>
 <body class="{% if not session.logged_in %}no-chrome{% endif %}">
 {% if session.logged_in %}
@@ -488,6 +524,7 @@ body.sidebar-collapsed .main { margin-left: 0; }
 </div>
 <script>
 function setThemeIcon() {
+  document.getElementById('theme-color').content = document.documentElement.getAttribute('data-theme') === 'light' ? '#ffffff' : '#2a2a2a';
   var b = document.getElementById('theme-btn');
   if (b) b.textContent = document.documentElement.getAttribute('data-theme') === 'light' ? '☾' : '☀';
 }
