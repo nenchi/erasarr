@@ -277,6 +277,12 @@ This tool is provided **as-is**, for personal use only, as an automation utility
 
 ---
 
+## Credits
+
+App logos in `app/static/icons/` (Radarr, Sonarr, Jellyfin, Emby) are from
+[homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons) (Apache-2.0). The names and logos belong
+to their projects; they are only used to show which app a connection is for.
+
 ## License
 
 MIT — free to use, modify, fork, and distribute. See [LICENSE](LICENSE) for the full text.
