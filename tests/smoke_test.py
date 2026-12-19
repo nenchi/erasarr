@@ -77,7 +77,7 @@ sonarr_series = {1: {"id": 1, "title": "Show A", "tvdbId": 100, "tags": [], "gen
                  7: {"id": 7, "title": "You", "tvdbId": 700, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]},
                  8: {"id": 8, "title": "Show H", "tvdbId": 800, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]},
                  9: {"id": 9, "title": "Show I", "tvdbId": 900, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]},
-                 10: {"id": 10, "title": "Show J", "tvdbId": 1000, "tags": [], "statistics": {"sizeOnDisk": 2_000_000_000},
+                 10: {"id": 10, "title": "Show J", "tvdbId": 1000, "tags": [], "status": "ended", "statistics": {"sizeOnDisk": 2_000_000_000},
                       "seasons": [{"seasonNumber": 1, "monitored": True, "statistics": {"sizeOnDisk": 10**9, "episodeFileCount": 1}},
                                   {"seasonNumber": 2, "monitored": True, "statistics": {"sizeOnDisk": 10**9, "episodeFileCount": 1}}]}}
 sonarr_episodes = {e["id"]: e for e in [episode(100 + n, 1, 1, n) for n in range(1, 6)] + [episode(201, 2, 1, 1), episode(301, 3, 1, 1)]
@@ -499,7 +499,8 @@ def review():
        and not [w for w in writes[n:] if w[2].startswith("/api/v3/movie/") and w[1] == "DELETE"],
        "delete mode 'unmonitor': movie file deleted + unmonitored, movie stays in Radarr")
 
-    ok([s["n"] for s in lib["series:n1:10"]["seasons"]] == [1, 2], "library: Show J lists its seasons on disk")
+    ok([s["n"] for s in lib["series:n1:10"]["seasons"]] == [1, 2] and lib["series:n1:10"]["status"] == "ended",
+       "library: Show J lists its seasons on disk + its status")
     n = len(writes)
     for e in (1001, 1002):
         sonarr_episodes[e]["monitored"] = True

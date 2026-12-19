@@ -39,6 +39,8 @@
   background: linear-gradient(transparent, rgba(0,0,0,.92) 45%); }
 .swipe-card h3 { font-size: 20px; font-weight: 500; }
 .swipe-card .meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; font-size: 12px; }
+.swipe-card .meta span.st-continuing { background: rgba(39,194,76,.85); color: #000; }
+.swipe-card .meta span.st-upcoming { background: rgba(79,156,249,.85); color: #000; }
 .swipe-card .meta span.warnb { background: rgba(255,165,0,.85); color: #000; }
 .swipe-card .meta span { background: rgba(255,255,255,.15); padding: 2px 8px; border-radius: 99px; }
 .swipe-card p { font-size: 12px; line-height: 1.45; color: #ccc; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
@@ -115,6 +117,8 @@
   <label>Source <select class="form-select" id="source"><option value="">All</option>
     <option value="arr">In Radarr/Sonarr</option><option value="noarr">Not in Radarr/Sonarr</option></select></label>
   <label>Folder <select class="form-select" id="folder"><option value="">Any</option></select></label>
+  <label>Show status <select class="form-select" id="status"><option value="">Any</option>
+    <option value="continuing">Continuing</option><option value="ended">Ended</option><option value="upcoming">Upcoming</option></select></label>
   <label>Genre <select class="form-select" id="genre"><option value="">Any</option></select></label>
   <label>Exclude genre <select class="form-select" id="xgenre"><option value="">None</option></select></label>
   <label>Min rating <select class="form-select" id="rating">
@@ -233,7 +237,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '
 const fmtSize = n => { const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']; let i = 0; while (n >= 1024 && i < 5) { n /= 1024; i++; } return n.toFixed(i > 2 ? 1 : 0) + ' ' + u[i]; };
 const KIND = {movie: 'Movie', series: 'Series', season: 'Season'};  // a lookup, not an inline object: two opening braces would be read by Jinja
 const sum = list => list.reduce((a, i) => a + i.size, 0);
-const FIELDS = ['source', 'folder', 'kind', 'genre', 'xgenre', 'rating', 'maxrating', 'sort', 'show', 'q'];
+const FIELDS = ['source', 'folder', 'status', 'kind', 'genre', 'xgenre', 'rating', 'maxrating', 'sort', 'show', 'q'];
 const saved = JSON.parse(localStorage.getItem('erasarr-review') || '{}');
 let items = [], selected = new Set(), undoStack = [], pending = [], expanded = new Set();
 // a show and one of its seasons both picked: the show covers the season
@@ -260,7 +264,8 @@ function filtered(undecidedOnly) {
   }[v.sort];
   const seasonsToo = show === 'delete' || show === 'keep';  // marked seasons are listed on their own there
   return items.filter(i => (i.kind !== 'season' || seasonsToo) && (!v.source || (v.source === 'noarr') === !!i.noarr)
-    && (!v.folder || i.folder === v.folder || (i.kind === 'season' && items.find(p => p.key === i.parent)?.folder === v.folder)) && (!v.kind || i.kind === v.kind || (i.kind === 'season' && v.kind === 'series')) && (!v.genre || i.genres.includes(v.genre))
+    && (!v.folder || i.folder === v.folder || (i.kind === 'season' && items.find(p => p.key === i.parent)?.folder === v.folder)) && (!v.kind || i.kind === v.kind || (i.kind === 'season' && v.kind === 'series')) && (!v.status || (i.kind === 'season' ? items.find(p => p.key === i.parent)?.status : i.status) === v.status)
+    && (!v.genre || i.genres.includes(v.genre))
     && (!v.xgenre || !i.genres.includes(v.xgenre)) && i.rating >= +v.rating && i.rating <= +v.maxrating
     && (show === 'all' || (show === 'none' ? !i.decision : i.decision === show))
     && (undecidedOnly || !q || i.title.toLowerCase().includes(q))).sort(cmp);
@@ -270,7 +275,7 @@ function setView(v) { view = v; selected.clear(); render(); }
 
 function render() {
   const st = {view}; FIELDS.forEach(f => st[f] = $(f).value);
-  const active = ['source', 'folder', 'kind', 'genre', 'xgenre', 'q'].filter(f => $(f).value).length
+  const active = ['source', 'folder', 'status', 'kind', 'genre', 'xgenre', 'q'].filter(f => $(f).value).length
     + (+$('rating').value > 0) + (+$('maxrating').value < 99);
   $('filter-n').hidden = !active; $('filter-n').textContent = active;
   localStorage.setItem('erasarr-review', JSON.stringify(st));
@@ -290,13 +295,15 @@ function render() {
 }
 
 /* ── Swipe ── */
+const STATUS = {continuing: ['Continuing', 'green'], ended: ['Ended', 'gray'], upcoming: ['Upcoming', 'blue']};
+const statusBadge = i => STATUS[i.status] ? `<span class="badge badge-${STATUS[i.status][1]}">${STATUS[i.status][0]}</span>` : '';
 const noArr = i => i.noarr ? `Not in ${i.kind === 'movie' ? 'Radarr' : 'Sonarr'} · ${esc(i.instance)}` : '';
 
 function card(i) {
   return `<div class="swipe-card">${i.poster ? `<img src="${esc(i.poster)}" alt="">` : ''}
     <div class="stamp keep">KEEP</div><div class="stamp del">DELETE</div>
     <div class="info"><h3>${esc(i.title)} <span class="muted">${esc(i.year)}</span></h3>
-      <div class="meta">${i.noarr ? `<span class="warnb">${noArr(i)}</span>` : ''}<span>${i.kind === 'movie' ? 'Movie' : 'TV Show'}</span><span>★ ${i.rating || '–'}</span>${i.size ? `<span>${fmtSize(i.size)}</span>` : ''}${i.folder ? `<span>📁 ${esc(i.folder)}</span>` : ''}
+      <div class="meta">${i.noarr ? `<span class="warnb">${noArr(i)}</span>` : ''}<span>${i.kind === 'movie' ? 'Movie' : 'TV Show'}</span>${STATUS[i.status] ? `<span class="st-${i.status}">${STATUS[i.status][0]}</span>` : ''}<span>★ ${i.rating || '–'}</span>${i.size ? `<span>${fmtSize(i.size)}</span>` : ''}${i.folder ? `<span>📁 ${esc(i.folder)}</span>` : ''}
         ${i.genres.slice(0, 3).map(g => `<span>${esc(g)}</span>`).join('')}</div>
       ${i.kind === 'series' && items.some(x => x.parent === i.key) ? '<div class="tap-hint">Tap for seasons</div>' : ''}
       <p>${esc(i.overview)}</p></div></div>`;
@@ -551,7 +558,7 @@ function row(i) {
       ${i.poster ? `<img loading="lazy" src="${esc(i.poster)}" alt="">` : '<div class="noimg"></div>'}
       <div class="t"><b>${esc(i.title)}</b> <span class="muted">${esc(i.year)}</span>
         ${nSeasons ? `<button class="exp" onclick="toggleSeasons(event, '${esc(i.key)}')">${expanded.has(i.key) ? '▾' : '▸'} ${nSeasons} season${nSeasons > 1 ? 's' : ''}</button>` : ''}
-        ${i.noarr ? `<span class="badge badge-warn">${noArr(i)}</span>` : ''}
+        ${statusBadge(i)}${i.noarr ? ` <span class="badge badge-warn">${noArr(i)}</span>` : ''}
         <div class="sub muted">${i.kind === 'season' ? i.files + ' episode files' : esc([i.folder, i.genres.join(', ')].filter(Boolean).join(' · '))}</div></div>
       <span class="c-kind">${KIND[i.kind]}</span><span class="c-rating">★ ${i.rating || '–'}</span>
       <span>${i.size ? fmtSize(i.size) : '–'}</span>

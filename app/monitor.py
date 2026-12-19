@@ -145,7 +145,7 @@ class EmbyClient:
         items, start = [], 0
         while True:
             data = self._get("/Items", {"IncludeItemTypes": "Movie,Series", "Recursive": "true", "StartIndex": start, "Limit": 1000,
-                                        "Fields": "Path,ProviderIds,Genres,Overview,ProductionYear,CommunityRating,MediaSources,DateCreated"})
+                                        "Fields": "Path,ProviderIds,Genres,Overview,ProductionYear,CommunityRating,MediaSources,DateCreated,Status"})
             page = data.get("Items", [])
             items.extend(page)
             start += len(page)

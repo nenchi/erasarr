@@ -1120,6 +1120,7 @@ def load_library(cfg: dict):
                     "poster": _poster(m.get("images")), "overview": (m.get("overview") or "")[:500],
                     "added": m.get("added", ""), "instance": inst.get("name", ""), "decision": decided.get(key), "seasons": seasons,
                     "folder": os.path.dirname((m.get("path") or "").rstrip("/")),
+                    "status": (m.get("status") or "").lower() if kind == "series" else "",  # continuing/ended/upcoming
                 })
     for server in cfg.get("media_servers", []):
         if not server.get("enabled"):
@@ -1143,6 +1144,7 @@ def load_library(cfg: dict):
                 "poster": url_for("api_poster", server_id=server.get("id", ""), item_id=m["Id"]),
                 "overview": (m.get("Overview") or "")[:500], "added": m.get("DateCreated", ""), "decision": decided.get(key),
                 "instance": server.get("name", ""), "seasons": [], "noarr": True,
+                "status": (m.get("Status") or "").lower() if kind == "series" else "",
                 # movie Path is the file (…/Movies/Title (Year)/file.mkv), series Path the show folder
                 "folder": os.path.dirname(os.path.dirname(path) if kind == "movie" else path.rstrip("/")),
             })

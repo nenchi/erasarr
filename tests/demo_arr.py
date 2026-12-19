@@ -62,7 +62,7 @@ movies = {i: {"id": i, "title": t, "year": y, "genres": g, "ratings": {"imdb": {
           for i, (t, y, g, r, s) in enumerate(MOVIES, 1)}
 series, episodes = {}, {}
 for sid, (t, y, g, r, ns, ne, gb) in enumerate(SHOWS, 1):
-    series[sid] = {"id": sid, "title": t, "year": y, "genres": g, "ratings": {"value": r}, "monitored": True, "tags": [], "status": "ended",
+    series[sid] = {"id": sid, "title": t, "year": y, "genres": g, "ratings": {"value": r}, "monitored": True, "tags": [], "status": ("continuing", "ended", "ended", "continuing", "upcoming")[sid % 5],
                    "images": poster(t, sid + 3), "overview": overview(t, g), "added": f"20{12 + sid:02d}-05-01T12:00:00Z", "tvdbId": 70000 + sid,
                    "path": f"/tv/{'kids' if 'Kids' in g else 'shows'}/{t}",
                    "seasons": [{"seasonNumber": n, "monitored": True} for n in range(1, ns + 1)]}
@@ -76,7 +76,7 @@ for sid, (t, y, g, r, ns, ne, gb) in enumerate(SHOWS, 1):
 jellyfin = {f"jf{n}": {"Id": f"jf{n}", "Name": t, "Type": typ, "ProductionYear": y, "Genres": g, "CommunityRating": 6.0,
                        "ProviderIds": {"Imdb": f"tt{8000000 + n}"}, "Overview": overview(t, g), "DateCreated": "2015-01-01T00:00:00Z",
                        "Path": f"/media/{'home/' + t + '/file.mkv' if typ == 'Movie' else 'tv-other/' + t}",
-                       "MediaSources": [{"Size": int(gb * GB)}] if gb else []}
+                       "MediaSources": [{"Size": int(gb * GB)}] if gb else [], **({"Status": "Ended"} if typ == "Series" else {})}
             for n, (t, typ, y, g, gb) in enumerate(JELLYFIN_ONLY)}
 # plus the arr movies/shows (matched by id → not listed twice)
 jellyfin.update({f"m{i}": {"Id": f"m{i}", "Name": m["title"], "Type": "Movie", "ProviderIds": {"Imdb": m["imdbId"]}} for i, m in movies.items()})
