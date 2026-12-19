@@ -15,8 +15,9 @@ No Trakt.tv required. Reads watch history directly from your media server.
 5. Takes configurable **actions** per rule: unmonitor, delete file, add tag
 6. Respects a **delay** — wait N days after watching before acting
 7. Runs on a **schedule** you define, or manually via the web UI
-8. **Library Review** — manual cleanup when you need space, separate from the automatic rules. Go through
-   everything on disk in Radarr/Sonarr and decide keep or delete:
+8. **Library Review** (off by default, turn it on under *Actions → Library Review*) — manual cleanup when you need
+   space, separate from the automatic rules. Go through everything on disk in Radarr/Sonarr and decide keep or
+   delete:
    - **Views** like Sonarr/Radarr: swipe cards (phone), list, small or large posters; pages with 50/100/250/500 per
      page; single and multi-select (select-all covers everything the filters match).
    - **Filters:** source (also items only on Jellyfin/Emby, not in Radarr/Sonarr), folder, type, show status
@@ -26,8 +27,11 @@ No Trakt.tv required. Reads watch history directly from your media server.
      *remove from Radarr/Sonarr* (optional import list exclusion). Swipe left deletes after a **3-second countdown**
      you can cancel (can be turned off); deleting several items always asks first, single items only if you turn
      that on.
+   - Movie quality (e.g. Bluray-1080p from Radarr, or the resolution from Jellyfin/Emby) on posters, list and cards.
    - Decisions (keep/delete) are remembered; ✕ Finish shows the space freed per folder.
    - Items only on Jellyfin/Emby are listed with a badge and deleted through the media server.
+   - While it's off (also via ⚙ Options) it isn't in the menu and your library is never loaded; turning it off
+     deletes the saved decisions.
    - Try it on sample data: `docker compose -f docker-compose.demo.yml up --build -d` (fake Radarr, Sonarr,
      Jellyfin and Emby).
 9. Optional **two-factor login** (TOTP, any authenticator app) under *Account & 2FA*
@@ -88,7 +92,7 @@ python cli.py --data /custom/path   # custom data directory
 3. **Actions** → Create actions that define what happens when media is watched
 4. **Schedule** → Choose manual, interval, cron, or monthly
 5. **Account & 2FA** → change your password, turn on two-factor login
-6. **Library Review** → clean up by hand when you need space
+6. **Library Review** → optional: turn it on under Actions to clean up by hand when you need space
 
 ### Actions
 

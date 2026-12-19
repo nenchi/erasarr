@@ -38,7 +38,7 @@ logger = logging.getLogger("erasarr.web")
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 DB_FILE = os.path.join(DATA_DIR, "erasarr.db")
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.1.0"
 
 os.makedirs(DATA_DIR, exist_ok=True)
 
@@ -47,7 +47,12 @@ app.secret_key = os.environ.get("SECRET_KEY", secrets.token_hex(32))
 
 @app.context_processor
 def inject_version():
-    return {"app_version": APP_VERSION}
+    return {"app_version": APP_VERSION, "review_enabled": review_enabled}
+
+
+def review_enabled() -> bool:
+    """Library Review is opt-in (Actions page). Off: menu hidden, its pages and API refused, the library never loaded."""
+    return load_config().get("review_enabled", False)
 
 @app.template_filter("compact")
 def compact_number(n):
@@ -420,6 +425,14 @@ def check_setup():
         return
     if user_count() == 0:
         return redirect(url_for("register"))
+    if request.endpoint in REVIEW_ENDPOINTS and not review_enabled():
+        if request.endpoint == "review":
+            flash("Library Review is turned off (Actions → Library Review)", "error")
+            return redirect(url_for("settings"))
+        return jsonify({"ok": False, "error": "Library Review is turned off"}), 404
+
+
+REVIEW_ENDPOINTS = ("review", "api_library", "api_decisions", "api_review_delete", "api_poster")
 
 
 # ─────────────────────────────────────────────
@@ -1052,6 +1065,14 @@ def settings():
             reschedule(cfg)
             flash("Schedule saved", "success")
 
+        elif action == "save_review":
+            cfg["review_enabled"] = request.form.get("review_enabled") == "1"
+            save_config(cfg)
+            if not cfg["review_enabled"]:  # off = start fresh next time: saved keep/delete decisions are deleted
+                with get_db() as conn:
+                    conn.execute("DELETE FROM decisions")
+            flash("Library Review turned on: it's in the menu now" if cfg["review_enabled"] else "Library Review turned off, its saved decisions deleted. Turn it back on here, under Library Review", "success")
+
         return redirect(url_for("settings"))
 
     return render_template("settings.html", cfg=cfg, all_users=all_users)
@@ -1085,6 +1106,16 @@ def _poster(images) -> str:
 def media_client(server: dict):
     cls = JellyfinClient if server.get("type") == "jellyfin" else EmbyClient
     return cls(server["address"], server["api_key"], server.get("name", ""))
+
+def _resolution(media_sources) -> str:
+    """Jellyfin/Emby file info → 2160p/1080p/720p/SD, by width (a 1920x800 film is still 1080p)."""
+    for src in media_sources or []:
+        for st in src.get("MediaStreams") or []:
+            if st.get("Type") == "Video" and st.get("Width"):
+                w = st["Width"]
+                return "2160p" if w >= 3200 else "1080p" if w >= 1800 else "720p" if w >= 1200 else "SD"
+    return ""
+
 
 def load_library(cfg: dict):
     """Everything on disk in the enabled Radarr/Sonarr instances, plus what the enabled media servers have that
@@ -1121,6 +1152,8 @@ def load_library(cfg: dict):
                     "added": m.get("added", ""), "instance": inst.get("name", ""), "decision": decided.get(key), "seasons": seasons,
                     "folder": os.path.dirname((m.get("path") or "").rstrip("/")),
                     "status": (m.get("status") or "").lower() if kind == "series" else "",  # continuing/ended/upcoming
+                    # movies: Radarr's file quality (Bluray-1080p); shows: none (would need a request per show)
+                    "quality": ((((m.get("movieFile") or {}).get("quality") or {}).get("quality") or {}).get("name") or "") if kind == "movie" else "",
                 })
     for server in cfg.get("media_servers", []):
         if not server.get("enabled"):
@@ -1146,6 +1179,7 @@ def load_library(cfg: dict):
                 "overview": (m.get("Overview") or "")[:500], "added": m.get("DateCreated", ""), "decision": decided.get(key),
                 "instance": server.get("name", ""), "seasons": [], "noarr": True,
                 "status": (m.get("Status") or "").lower() if kind == "series" else "",
+                "quality": _resolution(m.get("MediaSources")),
                 # movie Path is the file (…/Movies/Title (Year)/file.mkv), series Path the show folder
                 "folder": os.path.dirname(os.path.dirname(path) if kind == "movie" else path.rstrip("/")),
             })

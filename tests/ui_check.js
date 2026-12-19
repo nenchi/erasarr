@@ -17,7 +17,7 @@ global.matchMedia = () => ({ matches: true }); global.alert = m => console.log('
 global.setTimeout = f => f();
 const posts = [];
 const lib = { errors: [], items: [
-  { key: 'movie:r1:1', kind: 'movie', title: 'Big Movie', year: 2010, genres: ['Action'], rating: 5, size: 30e9, poster: '', overview: '', added: '2010', decision: null, seasons: [], folder: '/movies' },
+  { key: 'movie:r1:1', kind: 'movie', quality: 'Bluray-1080p', title: 'Big Movie', year: 2010, genres: ['Action'], rating: 5, size: 30e9, poster: '', overview: '', added: '2010', decision: null, seasons: [], folder: '/movies' },
   { key: 'movie:r1:2', kind: 'movie', title: 'Kids Movie', year: 2020, genres: ['Animation'], rating: 8, size: 2e9, poster: '', overview: '', added: '2020', decision: null, seasons: [], folder: '/movies/kids' },
   { key: 'series:n1:5', kind: 'series', status: 'ended', title: 'Show', year: 2015, genres: ['Drama'], rating: 7, size: 10e9, poster: '', overview: '', added: '2015', decision: null, folder: '/tv',
     seasons: [{ key: 'series:n1:5:s1', n: 1, size: 4e9, files: 8, decision: null }, { key: 'series:n1:5:s2', n: 2, size: 6e9, files: 8, decision: null }] },
@@ -56,6 +56,7 @@ async function reviewChecks() {
   assert.strictEqual(els['list-view'].className, 'large', 'large poster view');
   assert.strictEqual((els.rows.innerHTML.match(/class="tile /g) || []).length, t.filtered(false).length, 'one tile per item');
   assert.ok(els.rows.innerHTML.includes('src="/api/poster/s1/x"') && els.rows.innerHTML.includes('data-key="series:n1:5"'), 'tile poster + checkbox key');
+  assert.ok(els.rows.innerHTML.includes('<span class="tq">Bluray-1080p</span>') && (els.rows.innerHTML.match(/class="tq"/g) || []).length === 1, 'quality on the poster, only where known');
   t.setView('list'); assert.ok(!els.rows.innerHTML.includes('class="tile ') && els.rows.innerHTML.includes('class="row '), 'list rows again');
   // delete options: exclusion row only for "remove", Options tooltip names the mode
   assert.ok(els['exclude-row'].hidden && els['opts-btn'].title.endsWith('delete files + unmonitor'), 'options: default mode shown, no exclusion row');

@@ -478,7 +478,7 @@ function toast(msg, kind) {
     {% from "_icons.html" import icon %}
     {% macro nav(endpoint, label) %}<a href="{{ url_for(endpoint) }}" class="nav-item {% if request.endpoint == endpoint %}active{% endif %}">{{ icon(endpoint) }} {{ label }}</a>{% endmacro %}
     {{ nav('dashboard', 'Dashboard') }}
-    {{ nav('review', 'Library Review') }}
+    {% if review_enabled() %}{{ nav('review', 'Library Review') }}{% endif %}
     <div class="nav-label">Settings</div>
     {{ nav('servers', 'Media Servers') }}
     {{ nav('arr', 'Arr Apps') }}

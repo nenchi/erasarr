@@ -54,7 +54,7 @@ calls = {"jellyfin": [], "emby": []}  # (path, headers) of every media server re
 
 
 def movie(mid, title, imdb):
-    return {"id": mid, "title": title, "imdbId": imdb, "monitored": True, "tags": [], "movieFile": {"id": mid * 10, "size": 4_000_000_000},
+    return {"id": mid, "title": title, "imdbId": imdb, "monitored": True, "tags": [], "movieFile": {"id": mid * 10, "size": 4_000_000_000, "quality": {"quality": {"name": "Bluray-1080p"}}},
             "sizeOnDisk": 4_000_000_000, "genres": ["Action"], "ratings": {"imdb": {"value": 7.5 + mid}}}
 
 
@@ -146,7 +146,7 @@ class FakeJellyfin(Fake):
             return self.reply(200, {"Items": alice_items, "TotalRecordCount": len(alice_items)})
         if self.route == "/Items":  # whole library (Library Review): one movie Radarr doesn't have, one it has
             lib = [{"Id": "x1", "Name": "Home Video", "Type": "Movie", "ProviderIds": {"Imdb": "tt7777777"}, "Path": "/media/home/Home Video/v.mkv",
-                    "MediaSources": [{"Size": 3_000_000}]},
+                    "MediaSources": [{"Size": 3_000_000, "MediaStreams": [{"Type": "Audio"}, {"Type": "Video", "Width": 3840}]}]},
                    {"Id": "m1", "Name": "The Matrix", "Type": "Movie", "ProviderIds": {"Imdb": "tt0133093"}}]
             return self.reply(200, {"Items": lib, "TotalRecordCount": len(lib)})
         if self.route == "/Items/x1/Images/Primary":
@@ -338,7 +338,7 @@ def web_basics():
     code, body, _ = call("/login", {"username": "admin", "password": "wrong"})
     ok(code == 200 and "Invalid credentials" in body, "wrong password refused")
     ok(call("/login", {"username": "admin", "password": "smoke-pass-123"})[0] == 302, "login")
-    for page in ("/", "/servers", "/arr", "/settings", "/change-password", "/account", "/review"):
+    for page in ("/", "/servers", "/arr", "/settings", "/change-password", "/account"):  # /review: once turned on, in main()
         code, body, _ = call(page)
         ok(code == 200 and "<html" in body.lower(), f"page {page}")
     ok(VERSION in call("/")[1], f"version {VERSION} shown")
@@ -480,6 +480,8 @@ def review():
     ok(call(lib["media:s1:x1"]["poster"])[0] == 200, "media server poster through Erasarr")
     ok(json.loads(call("/api/review/delete", json_body={"keys": ["media:s1:x1"]})[1])["ok"]
        and ("jellyfin", "DELETE", "/Items/x1") in writes, "not in Radarr: deleted on Jellyfin")
+    ok(lib["movie:r1:1"]["quality"] == "Bluray-1080p" and lib["media:s1:x1"]["quality"] == "2160p"
+       and lib["series:n1:1"]["quality"] == "", "library: quality (Radarr file, media server resolution, none for shows)")
     ok(lib["movie:r1:1"]["rating"] == 8.5 and lib["series:n1:1"]["genres"] == ["Animation"], "library: rating + genres")
     item = lambda k: {"key": k, "title": lib[k]["title"]}
     ok(json.loads(call("/api/decisions", json_body={"decision": "delete", "items": [item("movie:r1:2")]})[1])["ok"], "mark for deletion")
@@ -516,6 +518,22 @@ def review():
        "season delete (even with mode 'remove'): only S02 unmonitored + its file deleted, show stays")
 
 
+def review_toggle():
+    """Library Review off: menu entry gone, page redirects to Actions, API refused (library not loaded); on again."""
+    call("/api/decisions", json_body={"decision": "keep", "items": [{"key": "movie:r1:1", "title": "x"}]})
+    call("/settings", {"action": "save_review"})  # unchecked box = off
+    code, _, loc = call("/review")
+    ok(code == 302 and loc.endswith("/settings"), "review off: page redirects to Actions")
+    ok(call("/api/library")[0] == 404 and call("/api/review/delete", json_body={"keys": ["movie:r1:1"]})[0] == 404,
+       "review off: library and delete API refused")
+    ok('href="/review"' not in call("/")[1], "review off: not in the menu")
+    call("/settings", {"action": "save_review", "review_enabled": "1"})
+    code, body, _ = call("/api/library")
+    ok(call("/review")[0] == 200 and code == 200 and 'href="/review"' in call("/")[1], "review on again")
+    ok(not [i for i in json.loads(body)["items"] if i["decision"] or any(x["decision"] for x in i.get("seasons", []))],
+       "review off deleted the saved decisions")
+
+
 def cli():
     if not CLI:
         return print("skip CLI (set CLI=... to test cli.py)")
@@ -542,7 +560,12 @@ def main():
     web_basics()
     two_factor()
     monitor(config(*servers))
+    # Library Review is off until turned on: not in the menu, page redirects, API refused
+    ok('href="/review"' not in call("/")[1] and call("/review")[2].endswith("/settings") and call("/api/library")[0] == 404,
+       "review off by default")
+    call("/settings", {"action": "save_review", "review_enabled": "1"})
     review()
+    review_toggle()
     cli()
     code, _, _ = call("/logout")
     ok(code == 302 and call("/")[0] == 302 and call("/api/state")[0] == 302, "logout")
