@@ -164,6 +164,20 @@
   </div>
 </div>
 
+<div class="modal-overlay hidden" id="intro-modal">
+  <div class="modal" style="width:min(440px,92vw);">
+    <div class="modal-title" style="color:var(--warn)">Before you swipe</div>
+    <p style="margin-bottom:10px;"><b style="color:var(--danger)">← Swipe left deletes right away</b>, without asking.
+      <span id="intro-mode"></span></p>
+    <p style="margin-bottom:10px;"><b style="color:var(--success)">Swipe right →</b> keeps it: nothing in Radarr, Sonarr or on disk changes.</p>
+    <p class="muted" style="font-size:12px;">Change this any time under ⚙ Options.</p>
+    <div class="modal-footer">
+      <button class="btn btn-primary" onclick="closeIntro()">Got it</button>
+      <button class="btn btn-ghost" onclick="$('opt-confirm').checked = true; saveOpts(); closeIntro()">Ask me before each delete</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay hidden" id="stats-modal">
   <div class="modal">
     <div class="modal-title">Cleanup summary</div>
@@ -240,6 +254,12 @@ function render() {
   $('marked').hidden = !marked.length;
   $('marked-n').textContent = marked.length; $('marked-size').textContent = fmtSize(sum(marked));
   view === 'swipe' ? renderDeck() : renderList();
+  // first swipe session without confirmation: say once what left/right do
+  if (view === 'swipe' && !opts.confirm && !localStorage.getItem('erasarr-swipe-intro')) {
+    $('intro-mode').textContent = opts.mode === 'remove' ? 'It is removed from Radarr/Sonarr together with its files.'
+      : 'Its files are deleted and it is unmonitored (stays in Radarr/Sonarr, won\'t download again).';
+    $('intro-modal').classList.remove('hidden');
+  }
 }
 
 /* ── Swipe ── */
@@ -343,6 +363,8 @@ async function swipeDelete(el, item) {
   render();
 }
 
+function closeIntro() { localStorage.setItem('erasarr-swipe-intro', '1'); $('intro-modal').classList.add('hidden'); }
+
 function swipeBtn(d) {
   const top = $('deck').lastElementChild, item = filtered(true)[0];
   if (item && top.classList.contains('swipe-card')) fly(top, item, d);
@@ -351,7 +373,7 @@ function swipeBtn(d) {
 function undoLast() { const i = undoStack.pop(); if (i) { stats.kept--; saveStats(); decide([i], null); } }
 
 document.addEventListener('keydown', e => {
-  if (view !== 'swipe' || e.target.matches('input, select, textarea')) return;
+  if (view !== 'swipe' || e.target.matches('input, select, textarea') || document.querySelector('.modal-overlay:not(.hidden)')) return;
   if (e.key === 'ArrowLeft') swipeBtn('delete');
   else if (e.key === 'ArrowRight') swipeBtn('keep');
   else if (e.key === 'Backspace') { e.preventDefault(); undoLast(); }
