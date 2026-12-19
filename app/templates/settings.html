@@ -213,8 +213,8 @@
   <div class="card-title"><span style="display:flex;align-items:center;gap:8px;">{{ icon('review') }} Library Review</span></div>
   <div class="toggle-row">
     <div><div class="toggle-label">Use Library Review</div>
-      <div class="toggle-desc">Manual cleanup: swipe or select what to delete. Off = hidden from the menu, your library is never loaded (less memory) and saved keep/delete decisions are deleted. The automatic actions above work either way.</div></div>
-    <label class="toggle-switch"><input type="checkbox" name="review_enabled" value="1" {% if cfg.get('review_enabled', True) %}checked{% endif %}
+      <div class="toggle-desc">Manual cleanup: swipe or select what to delete. Off by default. Off = hidden from the menu, your library is never loaded (less memory) and saved keep/delete decisions are deleted. The automatic actions above work either way.</div></div>
+    <label class="toggle-switch"><input type="checkbox" name="review_enabled" value="1" {% if cfg.get('review_enabled', False) %}checked{% endif %}
       onchange="if (this.checked || confirm('Turn off Library Review? Saved keep/delete decisions are deleted.')) this.form.submit(); else this.checked = true"><span class="toggle-track"></span></label>
   </div>
 </div>

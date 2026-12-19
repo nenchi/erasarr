@@ -338,7 +338,7 @@ def web_basics():
     code, body, _ = call("/login", {"username": "admin", "password": "wrong"})
     ok(code == 200 and "Invalid credentials" in body, "wrong password refused")
     ok(call("/login", {"username": "admin", "password": "smoke-pass-123"})[0] == 302, "login")
-    for page in ("/", "/servers", "/arr", "/settings", "/change-password", "/account", "/review"):
+    for page in ("/", "/servers", "/arr", "/settings", "/change-password", "/account"):  # /review: once turned on, in main()
         code, body, _ = call(page)
         ok(code == 200 and "<html" in body.lower(), f"page {page}")
     ok(VERSION in call("/")[1], f"version {VERSION} shown")
@@ -558,6 +558,10 @@ def main():
     web_basics()
     two_factor()
     monitor(config(*servers))
+    # Library Review is off until turned on: not in the menu, page redirects, API refused
+    ok('href="/review"' not in call("/")[1] and call("/review")[2].endswith("/settings") and call("/api/library")[0] == 404,
+       "review off by default")
+    call("/settings", {"action": "save_review", "review_enabled": "1"})
     review()
     review_toggle()
     cli()

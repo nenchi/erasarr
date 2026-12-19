@@ -51,8 +51,8 @@ def inject_version():
 
 
 def review_enabled() -> bool:
-    """Library Review can be turned off (Actions page): menu hidden, its pages and API refused, the library never loaded."""
-    return load_config().get("review_enabled", True)
+    """Library Review is opt-in (Actions page). Off: menu hidden, its pages and API refused, the library never loaded."""
+    return load_config().get("review_enabled", False)
 
 @app.template_filter("compact")
 def compact_number(n):
@@ -1071,7 +1071,7 @@ def settings():
             if not cfg["review_enabled"]:  # off = start fresh next time: saved keep/delete decisions are deleted
                 with get_db() as conn:
                     conn.execute("DELETE FROM decisions")
-            flash("Library Review turned on" if cfg["review_enabled"] else "Library Review turned off, its saved decisions deleted. Turn it back on here, under Library Review", "success")
+            flash("Library Review turned on: it's in the menu now" if cfg["review_enabled"] else "Library Review turned off, its saved decisions deleted. Turn it back on here, under Library Review", "success")
 
         return redirect(url_for("settings"))
 
