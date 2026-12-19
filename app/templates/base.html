@@ -445,7 +445,14 @@ body.sidebar-collapsed .main { margin-left: 0; }
 </style>
 {% block extra_head %}{% endblock %}
 <script>
-document.documentElement.setAttribute('data-theme', localStorage.getItem('erasarr-theme') || 'dark');
+// theme: your choice (☀/☾ button) if you made one, else the device's light/dark setting, also when it changes
+var SYS_LIGHT = matchMedia('(prefers-color-scheme: light)');
+document.documentElement.setAttribute('data-theme', localStorage.getItem('erasarr-theme') || (SYS_LIGHT.matches ? 'light' : 'dark'));
+SYS_LIGHT.addEventListener('change', function (e) {
+  if (localStorage.getItem('erasarr-theme')) return;
+  document.documentElement.setAttribute('data-theme', e.matches ? 'light' : 'dark');
+  if (window.setThemeIcon) setThemeIcon();
+});
 // toast notifications for any page: toast('Saved'), toast('Failed: …', 'error'); errors stay until closed
 function toast(msg, kind) {
   let box = document.getElementById('toasts');
@@ -536,7 +543,9 @@ function setThemeIcon() {
 function toggleTheme() {
   var next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
   document.documentElement.setAttribute('data-theme', next);
-  localStorage.setItem('erasarr-theme', next);
+  // back to what the device uses = follow the device again; otherwise remember the choice
+  if (next === (SYS_LIGHT.matches ? 'light' : 'dark')) localStorage.removeItem('erasarr-theme');
+  else localStorage.setItem('erasarr-theme', next);
   setThemeIcon();
 }
 function toggleSidebar() {

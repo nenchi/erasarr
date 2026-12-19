@@ -134,5 +134,27 @@ async function cryptoChecks() {
   console.log('ok   base.html: config encryption round trip, wrong password, fresh salt/iv, tampering');
 }
 
-(async () => { await cryptoChecks(); await reviewChecks(); console.log('ui checks passed'); })()
+// theme: device setting unless chosen by hand; live device switch; picking the device's theme = follow it again
+function themeChecks() {
+  const code = base.slice(base.indexOf('// theme: your choice'), base.indexOf('// toast notifications'))
+    + base.slice(base.indexOf('function setThemeIcon'), base.indexOf('function toggleSidebar'));
+  const run = (sysLight, saved) => {
+    const attrs = {}, store = saved ? { 'erasarr-theme': saved } : {}, mq = { matches: sysLight, l: null, addEventListener(_, f) { this.l = f; } };
+    const doc = { documentElement: { setAttribute: (k, v) => attrs[k] = v, getAttribute: k => attrs[k] }, getElementById: () => ({}) };
+    const ls = { getItem: k => store[k] ?? null, setItem: (k, v) => store[k] = v, removeItem: k => delete store[k] };
+    const f = new Function('document', 'matchMedia', 'localStorage', 'window', code + ';return toggleTheme;');
+    const toggle = f(doc, () => mq, ls, {});
+    return { theme: () => attrs['data-theme'], toggle, store, flip: v => { mq.matches = v; mq.l({ matches: v }); } };
+  };
+  let t = run(true); assert.strictEqual(t.theme(), 'light', 'device light → light');
+  t.flip(false); assert.strictEqual(t.theme(), 'dark', 'device switches to dark → follows');
+  t = run(false); assert.strictEqual(t.theme(), 'dark', 'device dark → dark');
+  t = run(true, 'dark'); assert.strictEqual(t.theme(), 'dark', 'own choice wins over device');
+  t.flip(false); t.flip(true); assert.strictEqual(t.theme(), 'dark', 'own choice: device switch ignored');
+  t.toggle(); assert.ok(t.theme() === 'light' && !('erasarr-theme' in t.store), 'toggle to the device theme → follow the device again');
+  t.toggle(); assert.ok(t.theme() === 'dark' && t.store['erasarr-theme'] === 'dark', 'toggle away from it → remembered');
+  console.log('ok   base.html: theme follows the device unless chosen');
+}
+
+(async () => { themeChecks(); await cryptoChecks(); await reviewChecks(); console.log('ui checks passed'); })()
   .catch(e => { console.log('FAIL', e.message); process.exit(1); });
