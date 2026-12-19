@@ -426,7 +426,7 @@ body.sidebar-collapsed .main { margin-left: 0; }
 <header class="header">
   <button class="header-btn sidebar-toggle" onclick="toggleSidebar()" aria-label="Toggle navigation">☰</button>
   <a class="header-logo" href="{{ url_for('dashboard') }}"><img src="{{ url_for('static', filename='logo.svg') }}" alt="">Erasarr</a>
-  <button class="header-btn desk-only" onclick="toggleSidebar()" title="Collapse sidebar" aria-label="Collapse sidebar">⇤</button>
+  <button class="header-btn desk-only" onclick="toggleSidebar()" title="Show/hide sidebar" aria-label="Collapse sidebar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="display:block"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path class="side-fill" d="M5.5 7.5h1M5.5 10.5h1M5.5 13.5h1" stroke-linecap="round"/></svg></button>
   <div class="header-spacer"></div>
   <span class="header-user">{{ session.username }}</span>
   <button class="header-btn" onclick="toggleTheme()" id="theme-btn" title="Toggle light/dark mode" aria-label="Toggle theme">☀</button>
