@@ -140,6 +140,24 @@ class EmbyClient:
             })
         return items
 
+    def get_library(self):
+        """All movies and series (Library Review): ids to match against Radarr/Sonarr, path, size, metadata."""
+        items, start = [], 0
+        while True:
+            data = self._get("/Items", {"IncludeItemTypes": "Movie,Series", "Recursive": "true", "StartIndex": start, "Limit": 1000,
+                                        "Fields": "Path,ProviderIds,Genres,Overview,ProductionYear,CommunityRating,MediaSources,DateCreated"})
+            page = data.get("Items", [])
+            items.extend(page)
+            start += len(page)
+            if start >= data.get("TotalRecordCount", 0) or not page:
+                return items
+
+    def get_poster(self, item_id: str):
+        r = requests.get(f"{self.address}/Items/{item_id}/Images/Primary", params={"maxHeight": 450},
+                         headers=self._auth_headers(), timeout=15)
+        r.raise_for_status()
+        return r.content, r.headers.get("Content-Type", "image/jpeg")
+
     def delete_item(self, item_id: str):
         """Delete an item and its media file directly from the server."""
         r = requests.delete(

@@ -1,0 +1,17 @@
+# Try v2 with a sample library (fake Radarr/Sonarr, nothing real is touched):
+#   docker compose -f docker-compose.demo.yml up --build -d
+#   ssh -L 5055:127.0.0.1:5055 <docker host>   → http://localhost:5055
+#   Register, then Arr Apps: Radarr http://demo-arr:7878, Sonarr http://demo-arr:8989, any API key → Library Review
+#   docker compose -f docker-compose.demo.yml down     (data is not kept)
+services:
+  erasarr:
+    build: .
+    image: erasarr:2.0-dev
+    ports: ["127.0.0.1:5055:5000"]   # localhost only: reach it through the SSH tunnel
+    environment:
+      SECRET_KEY: demo-only-not-secret
+  demo-arr:
+    image: erasarr:2.0-dev           # same image, it has python
+    command: python /demo/demo_arr.py
+    volumes: ["./tests/demo_arr.py:/demo/demo_arr.py:ro"]
+    healthcheck: {disable: true}

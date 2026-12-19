@@ -144,7 +144,18 @@ class FakeJellyfin(Fake):
             return self.reply(200, [{"Id": "alice", "Name": "alice", "Policy": {"IsDisabled": False}}])
         if self.route == "/Users/alice/Items":
             return self.reply(200, {"Items": alice_items, "TotalRecordCount": len(alice_items)})
+        if self.route == "/Items":  # whole library (Library Review): one movie Radarr doesn't have, one it has
+            lib = [{"Id": "x1", "Name": "Home Video", "Type": "Movie", "ProviderIds": {"Imdb": "tt7777777"}, "Path": "/media/home/Home Video/v.mkv",
+                    "MediaSources": [{"Size": 3_000_000}]},
+                   {"Id": "m1", "Name": "The Matrix", "Type": "Movie", "ProviderIds": {"Imdb": "tt0133093"}}]
+            return self.reply(200, {"Items": lib, "TotalRecordCount": len(lib)})
+        if self.route == "/Items/x1/Images/Primary":
+            return self.reply(200, b"<svg/>")
         self.reply(404, {"error": self.route})
+
+    def do_DELETE(self):
+        writes.append(("jellyfin", "DELETE", self.route))
+        self.reply(204, b"")
 
 
 class FakeEmby(Fake):
@@ -161,6 +172,8 @@ class FakeEmby(Fake):
         q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
         if self.route == "/Items" and q.get("userId") == ["bob"]:
             return self.reply(200, {"Items": bob_items, "TotalRecordCount": len(bob_items)})
+        if self.route == "/Items":
+            return self.reply(200, {"Items": [], "TotalRecordCount": 0})
         self.reply(404, {"error": self.route})
 
 
@@ -458,6 +471,12 @@ def review():
     lib = {i["key"]: i for i in json.loads(body)["items"]}
     ok(code == 200 and {"movie:r1:1", "movie:r1:2", "series:n1:1"} <= set(lib) and "series:n1:2" not in lib,
        "library: Radarr movies + Sonarr shows with files (no-file shows left out)")
+    ok("media:s1:x1" in lib and lib["media:s1:x1"]["noarr"] and lib["media:s1:x1"]["folder"] == "/media/home"
+       and not [k for k in lib if k.startswith("media:") and k != "media:s1:x1"], "library: Jellyfin movie not in Radarr listed, Matrix not twice")
+    ok(json.loads(body)["errors"] == [], "library: no errors")
+    ok(call(lib["media:s1:x1"]["poster"])[0] == 200, "media server poster through Erasarr")
+    ok(json.loads(call("/api/review/delete", json_body={"keys": ["media:s1:x1"]})[1])["ok"]
+       and ("jellyfin", "DELETE", "/Items/x1") in writes, "not in Radarr: deleted on Jellyfin")
     ok(lib["movie:r1:1"]["rating"] == 8.5 and lib["series:n1:1"]["genres"] == ["Animation"], "library: rating + genres")
     item = lambda k: {"key": k, "title": lib[k]["title"]}
     ok(json.loads(call("/api/decisions", json_body={"decision": "delete", "items": [item("movie:r1:2")]})[1])["ok"], "mark for deletion")

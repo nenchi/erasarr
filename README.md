@@ -19,6 +19,9 @@ No Trakt.tv required. Reads watch history directly from your media server.
    (phone) or an arr-style list with multi-select (desktop). Filter by type, genre (include/exclude) and rating;
    decisions are remembered. Nothing is deleted until you confirm; deleting removes the item and its files from
    Radarr/Sonarr (optionally with an import list exclusion).
+   Items only on Jellyfin/Emby (not in Radarr/Sonarr) are listed too, with a badge, and deleted through the media server.
+   Swipe left deletes right away with live status (per season for shows); ✕ Finish shows the space freed per folder.
+   Try it without touching your library: `docker compose -f docker-compose.demo.yml up --build -d` (sample data).
 9. Optional **two-factor login** (TOTP, any authenticator app) under *Account & 2FA*
 
 ---

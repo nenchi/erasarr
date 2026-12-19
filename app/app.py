@@ -5,6 +5,7 @@ Erasarr - Flask Web Application
 
 import os
 import base64
+import re
 import hmac
 import json
 import struct
@@ -1081,11 +1082,16 @@ def _poster(images) -> str:
     # remoteUrl (TMDB/TVDB) so the browser never needs the arr API key; local MediaCover would
     return next((i["remoteUrl"] for i in images or [] if i.get("coverType") == "poster" and i.get("remoteUrl")), "")
 
+def media_client(server: dict):
+    cls = JellyfinClient if server.get("type") == "jellyfin" else EmbyClient
+    return cls(server["address"], server["api_key"], server.get("name", ""))
+
 def load_library(cfg: dict):
-    """Everything on disk in the enabled Radarr/Sonarr instances, trimmed to what the review page shows."""
+    """Everything on disk in the enabled Radarr/Sonarr instances, plus what the enabled media servers have that
+    Radarr/Sonarr don't know (matched by IMDb/TMDB/TVDB id), trimmed to what the review page shows."""
     with get_db() as conn:
         decided = dict(conn.execute("SELECT key, decision FROM decisions").fetchall())
-    items, errors = [], []
+    items, errors, known = [], [], set()  # known: ("imdb"|"tmdb"|"tvdb", id) of everything in Radarr/Sonarr
     for kind, (cfg_key, client_cls, path) in ARR_KINDS.items():
         for inst in cfg.get(cfg_key, []):
             if not inst.get("enabled"):
@@ -1096,6 +1102,9 @@ def load_library(cfg: dict):
                 errors.append(f"{inst.get('name', kind)}: {e}")
                 continue
             for m in data:
+                for id_name in ("imdb", "tmdb", "tvdb"):
+                    if m.get(id_name + "Id"):
+                        known.add((id_name, str(m[id_name + "Id"])))
                 size = m.get("sizeOnDisk") or (m.get("statistics") or {}).get("sizeOnDisk") or 0
                 if not size:
                     continue  # nothing on disk, nothing to clean up
@@ -1110,8 +1119,47 @@ def load_library(cfg: dict):
                     "genres": m.get("genres") or [], "rating": round(rating or 0, 1), "size": size,
                     "poster": _poster(m.get("images")), "overview": (m.get("overview") or "")[:500],
                     "added": m.get("added", ""), "instance": inst.get("name", ""), "decision": decided.get(key), "seasons": seasons,
+                    "folder": os.path.dirname((m.get("path") or "").rstrip("/")),
                 })
+    for server in cfg.get("media_servers", []):
+        if not server.get("enabled"):
+            continue
+        try:
+            data = media_client(server).get_library()
+        except Exception as e:
+            errors.append(f"{server.get('name', 'media server')}: {e}")
+            continue
+        for m in data:
+            ids = {(k.lower(), str(v)) for k, v in (m.get("ProviderIds") or {}).items()}
+            if ids & known:
+                continue  # Radarr/Sonarr has it: listed above, deleted through them
+            kind = "movie" if m.get("Type") == "Movie" else "series"
+            path = m.get("Path") or ""
+            key = f"media:{server.get('id', '')}:{m['Id']}"
+            items.append({
+                "key": key, "kind": kind, "title": m.get("Name", ""), "year": m.get("ProductionYear") or "",
+                "genres": m.get("Genres") or [], "rating": round(m.get("CommunityRating") or 0, 1),
+                "size": sum(s.get("Size") or 0 for s in m.get("MediaSources") or []),  # series: unknown (0)
+                "poster": url_for("api_poster", server_id=server.get("id", ""), item_id=m["Id"]),
+                "overview": (m.get("Overview") or "")[:500], "added": m.get("DateCreated", ""), "decision": decided.get(key),
+                "instance": server.get("name", ""), "seasons": [], "noarr": True,
+                # movie Path is the file (…/Movies/Title (Year)/file.mkv), series Path the show folder
+                "folder": os.path.dirname(os.path.dirname(path) if kind == "movie" else path.rstrip("/")),
+            })
     return items, errors
+
+@app.route("/api/poster/<server_id>/<item_id>")
+@login_required
+def api_poster(server_id, item_id):
+    """Media server poster through Erasarr: the browser often can't reach the server's address (docker network)."""
+    server = next((s for s in load_config().get("media_servers", []) if s.get("id") == server_id), None)
+    if not server or not re.fullmatch(r"[0-9A-Za-z-]+", item_id):
+        return "", 404
+    try:
+        content, ctype = media_client(server).get_poster(item_id)
+    except Exception:
+        return "", 404
+    return content, 200, {"Content-Type": ctype, "Cache-Control": "private, max-age=86400"}
 
 @app.route("/review")
 @login_required
@@ -1155,6 +1203,13 @@ def api_review_delete():
     for key in data.get("keys") or []:
         try:
             kind, inst_id, item_id, *season = str(key).split(":")  # series:<inst>:<id>:s<N> = one season
+            if kind == "media":  # not in Radarr/Sonarr: only the media server can delete it (files included)
+                server = next(s for s in cfg.get("media_servers", []) if s.get("id") == inst_id)
+                r = media_client(server).delete_item(item_id)
+                r.raise_for_status()
+                deleted.append(key)
+                logger.info(f"Library review: {key}: deleted on {server.get('name')}")
+                continue
             cfg_key, client_cls, _ = ARR_KINDS[kind]
             inst = next(i for i in cfg.get(cfg_key, []) if i.get("id") == inst_id)
             client = client_cls(inst["address"], inst["api_key"])
