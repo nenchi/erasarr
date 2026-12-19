@@ -3,151 +3,108 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#2a2a2a" id="theme-color">
 <title>{% block title %}Erasarr{% endblock %}</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='#1c2030'/%3E%3Cpath d='M14 50h36' stroke='#4f9cf9' stroke-opacity='.35' stroke-width='3' stroke-linecap='round' stroke-dasharray='2 5'/%3E%3Cpath d='M15.49 32.10 L36.94 14.11 A4 4 0 0 1 42.57 14.60 L49.00 22.26 A4 4 0 0 1 48.51 27.90 L27.06 45.89 A4 4 0 0 1 21.43 45.40 L15.00 37.74 A4 4 0 0 1 15.49 32.10 Z' fill='#4f9cf9'/%3E%3Cpath d='M15.49 32.10 L21.62 26.96 L33.19 40.75 L27.06 45.89 A4 4 0 0 1 21.43 45.40 L15.00 37.74 A4 4 0 0 1 15.49 32.10 Z' fill='#e8edf7'/%3E%3Cpath d='M21.62 26.96 L33.19 40.75' stroke='#1c2030' stroke-width='2'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='logo.svg') }}">
 <style>
+/* Same layout language as Sonarr/Radarr v4+: fixed header, dark sidebar with accent bar, page toolbar, flat panels */
 :root {
-  --bg: #0d0f12;
-  --surface: #141720;
-  --surface2: #1c2030;
-  --border: #252a3a;
+  --bg: #202020;
+  --surface: #2a2a2a;
+  --surface2: #333333;
+  --toolbar: #262626;
+  --border: #3b3b3b;
   --accent: #4f9cf9;
   --accent2: #7c5cfc;
-  --danger: #f94f6d;
-  --success: #4fda8e;
-  --warn: #f9c84f;
-  --text: #e2e8f0;
-  --fg: #e2e8f0;
-  --muted: #64748b;
-  --mono: 'Space Mono', monospace;
-  --sans: 'Inter', sans-serif;
+  --danger: #f05050;
+  --success: #27c24c;
+  --warn: #ffa500;
+  --text: #cccccc;
+  --fg: #cccccc;
+  --muted: #909293;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --sans: Roboto, "open sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --chrome: #2a2a2a;        /* header + sidebar */
+  --chrome-text: #e1e2e3;
+  --chrome-muted: #6b6e70;
+  --chrome-active: #333333;
+  --hover: rgba(255,255,255,.03);
+  --header-h: 60px;
+  --side-w: 210px;
   color-scheme: dark;
 }
 html[data-theme="light"] {
-  --bg: #f1f5f9;
+  --bg: #f5f7fa;
   --surface: #ffffff;
-  --surface2: #f8fafc;
-  --border: #e2e8ef;
-  --accent: #2563eb;
-  --accent2: #7c5cfc;
-  --danger: #dc2626;
-  --success: #16a34a;
-  --warn: #d97706;
-  --text: #1e293b;
-  --fg: #1e293b;
-  --muted: #64748b;
+  --surface2: #eef1f5;
+  --toolbar: #ffffff;
+  --border: #dde6e9;
+  --accent: #2f7de1;
+  --danger: #e03c3c;
+  --success: #1e9e3e;
+  --warn: #d68400;
+  --text: #515253;
+  --fg: #515253;
+  --muted: #8a8f96;
+  --chrome: #ffffff;
+  --chrome-text: #515253;
+  --chrome-muted: #8a8f96;
+  --chrome-active: #eef1f5;
+  --hover: rgba(0,0,0,.035);
   color-scheme: light;
 }
-html[data-theme="light"] .table tr:hover td { background: rgba(0,0,0,.03); }
-html[data-theme="light"] .form-input, html[data-theme="light"] .form-select { color: var(--text); }
-html[data-theme="light"] .log-info { color: var(--text); }
+[hidden] { display: none !important; }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html { scroll-behavior: smooth; overflow-x: hidden; }
-body {
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--sans);
-  font-size: 14px;
-  min-height: 100vh;
-  display: flex;
-  overflow-x: hidden;
+body { background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; min-height: 100vh; overflow-x: hidden; }
+
+/* Header + sidebar: dark like the arr apps, light in light mode */
+.header {
+  position: fixed; top: 0; left: 0; right: 0; height: var(--header-h); z-index: 200;
+  background: var(--chrome); color: var(--chrome-text); display: flex; align-items: center; gap: 12px; padding-right: 16px;
+  box-shadow: 0 0 8px rgba(0,0,0,.25); border-bottom: 1px solid var(--border);
 }
+.header-logo { width: var(--side-w); display: flex; align-items: center; gap: 10px; padding-left: 20px; color: var(--chrome-text); text-decoration: none; font-size: 18px; font-weight: 500; }
+.header-logo img { width: 32px; height: 32px; }
+.header-spacer { flex: 1; }
+.header-btn { background: none; border: 0; color: var(--chrome-text); font-size: 18px; cursor: pointer; padding: 8px 10px; border-radius: 4px; text-decoration: none; line-height: 1; }
+.header-btn:hover { color: var(--accent); }
+.header-user { font-size: 13px; color: var(--chrome-muted); }
 
 /* Sidebar */
 .sidebar {
-  width: 220px;
-  min-height: 100vh;
-  background: var(--surface);
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  position: fixed;
-  top: 0; left: 0; bottom: 0;
-  transition: transform .25s;
+  position: fixed; top: var(--header-h); bottom: 0; left: 0; width: var(--side-w); z-index: 150;
+  background: var(--chrome); border-right: 1px solid var(--border); overflow-y: auto; transition: transform .2s; display: flex; flex-direction: column;
 }
-.sidebar-logo {
-  padding: 24px 20px 20px;
-  border-bottom: 1px solid var(--border);
-}
-.sidebar-logo .wordmark {
-  font-family: var(--mono);
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--accent);
-  letter-spacing: -0.5px;
-}
-.sidebar-logo .sub {
-  font-size: 10px;
-  color: var(--muted);
-  letter-spacing: 2px;
-  text-transform: uppercase;
-  margin-top: 3px;
-}
-.sidebar-nav { flex: 1; padding: 16px 12px; }
-.nav-label {
-  font-size: 10px;
-  letter-spacing: 2px;
-  text-transform: uppercase;
-  color: var(--muted);
-  padding: 0 8px;
-  margin: 16px 0 6px;
-}
+.sidebar-nav { flex: 1; padding: 10px 0; }
+.nav-label { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--chrome-muted); padding: 14px 24px 6px; }
 .nav-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 12px;
-  border-radius: 6px;
-  color: var(--muted);
-  text-decoration: none;
-  font-size: 13px;
-  font-weight: 500;
-  transition: all .15s;
-  margin-bottom: 2px;
+  display: flex; align-items: center; gap: 12px; padding: 12px 24px; border-left: 3px solid transparent;
+  color: var(--chrome-text); text-decoration: none; font-size: 14px;
 }
-.nav-item:hover { background: var(--surface2); color: var(--text); }
-.nav-item.active { background: rgba(79,156,249,.12); color: var(--accent); }
-.nav-icon { font-size: 16px; width: 20px; text-align: center; }
-.sidebar-footer {
-  padding: 16px 20px;
-  border-top: 1px solid var(--border);
-  font-size: 12px;
-  color: var(--muted);
-}
-.sidebar-footer a { color: var(--muted); text-decoration: none; }
-.sidebar-footer a:hover { color: var(--danger); }
+.nav-item:hover { color: var(--accent); }
+.nav-item.active { border-left-color: var(--accent); color: var(--accent); background: var(--chrome-active); }
+.nav-icon { vertical-align: -3px; width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.sidebar-footer { padding: 14px 24px; font-size: 12px; color: var(--chrome-muted); }
 
-/* Main */
-.main {
-  margin-left: 220px;
-  flex: 1;
-  min-height: 100vh;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  overflow-x: hidden;
-  transition: margin-left .25s;
-}
+/* Main + page toolbar */
+.main { margin-left: var(--side-w); padding-top: var(--header-h); min-height: 100vh; min-width: 0; transition: margin-left .2s; }
+body.no-chrome .main { margin-left: 0; padding-top: 0; }
+body.no-chrome .content { padding: 0; max-width: none; }
 .topbar {
-  padding: 20px 32px;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: var(--surface);
+  min-height: 60px; padding: 8px 20px; background: var(--toolbar); border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
 }
-.page-title { font-size: 20px; font-weight: 600; }
+.page-title { font-size: 18px; font-weight: 500; }
 .page-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
-.content { padding: 32px; flex: 1; max-width: 1100px; width: 100%; min-width: 0; word-break: break-word; }
+.content { padding: 20px; max-width: 1200px; width: 100%; min-width: 0; word-break: break-word; }
+.content.wide { max-width: none; }
 
 /* Cards */
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 4px;
   padding: 24px;
   margin-bottom: 20px;
 }
@@ -178,7 +135,7 @@ body {
   max-width: 100%;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 4px;
   color: var(--text);
   padding: 9px 12px;
   font-size: 13px;
@@ -267,7 +224,7 @@ input:checked + .toggle-track::after { transform: translateX(20px); }
 }
 .table td { padding: 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
 .table tr:last-child td { border-bottom: none; }
-.table tr:hover td { background: rgba(255,255,255,.02); }
+.table tr:hover td { background: var(--hover); }
 
 /* Badges */
 .badge {
@@ -294,7 +251,7 @@ input:checked + .toggle-track::after { transform: translateX(20px); }
 .stat-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 4px;
   padding: 20px;
 }
 .stat-label { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
@@ -316,7 +273,7 @@ input:checked + .toggle-track::after { transform: translateX(20px); }
 .log-box {
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 4px;
   padding: 16px;
   max-height: 400px;
   overflow-y: auto;
@@ -350,7 +307,7 @@ details[open] > summary > span:last-child { transform: rotate(180deg); display: 
 .radio-group { display: flex; flex-direction: column; gap: 8px; }
 .radio-item {
   display: flex; align-items: flex-start; gap: 10px;
-  padding: 12px; border-radius: 8px; border: 1px solid var(--border);
+  padding: 12px; border-radius: 4px; border: 1px solid var(--border);
   cursor: pointer; transition: all .15s;
 }
 .radio-item:has(input:checked) { border-color: var(--accent); background: rgba(79,156,249,.05); }
@@ -375,7 +332,7 @@ details[open] > summary > span:last-child { transform: rotate(180deg); display: 
 .modal {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 28px;
   width: min(620px, 92vw);
   max-height: 88vh;
@@ -414,256 +371,268 @@ details[open] > summary > span:last-child { transform: rotate(180deg); display: 
   .stats-grid { grid-template-columns: 1fr 1fr; }
   .form-row, .form-row-3 { grid-template-columns: 1fr; }
 }
-/* Prevent action button cells from wrapping — table overflow-x:auto handles the rest */
 .table .actions { white-space: nowrap; }
 .table .actions > div { flex-wrap: nowrap !important; }
 /* Mobile card list — replaces tables on small screens */
 .mobile-list { display: none; }
-.mobile-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+.mobile-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 4px; padding: 12px 14px; }
 .mobile-card + .mobile-card { margin-top: 6px; }
 .mobile-card-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 5px; }
 .mobile-card-name { font-weight: 600; font-size: 13px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mobile-card-sub { font-size: 11px; color: var(--muted); margin-bottom: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .mobile-card-sub.wrap { white-space: normal; }
 .mobile-card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-/* Theme toggle button */
-.theme-btn {
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 15px;
-  padding: 5px 9px;
-  line-height: 1;
-  transition: all .15s;
-}
-.theme-btn:hover { border-color: var(--muted); color: var(--text); }
-/* Sidebar toggle / hamburger */
-.sidebar-toggle {
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 18px;
-  padding: 4px 10px;
-  line-height: 1;
-  transition: all .15s;
-  flex-shrink: 0;
-}
-.sidebar-toggle:hover { border-color: var(--muted); color: var(--text); }
-/* Desktop collapsed state */
-.sidebar.collapsed { transform: translateX(-220px); }
-.main.sidebar-collapsed { margin-left: 0; }
-/* Backdrop for mobile overlay */
-.sidebar-backdrop {
-  display: none;
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,.5);
-  z-index: 99;
-}
+.sidebar-toggle { display: none; }
+.sidebar-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 140; }
 .sidebar-backdrop.visible { display: block; }
-/* Mobile layout */
+body.sidebar-collapsed .sidebar { transform: translateX(calc(-1 * var(--side-w))); }
+body.sidebar-collapsed .main { margin-left: 0; }
+
+/* App logos (Radarr, Sonarr, Jellyfin, Emby) on a white tile: the Radarr logo is dark, it would vanish on the dark theme */
+.app-icon { width: 22px; height: 22px; padding: 2px; background: #fff; border-radius: 5px; vertical-align: middle; flex-shrink: 0; }
+.app-icon.lg { width: 30px; height: 30px; padding: 3px; }
+
+/* Toasts */
+#toasts { position: fixed; right: 16px; bottom: 16px; z-index: 2000; display: flex; flex-direction: column; gap: 8px; max-width: min(380px, calc(100vw - 32px)); }
+.toast { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 4px; background: var(--surface); color: var(--text);
+  border-left: 4px solid var(--success); box-shadow: 0 4px 16px rgba(0,0,0,.35); font-size: 13px; white-space: pre-line; animation: toast-in .25s; transition: opacity .3s, transform .3s; }
+.toast span { flex: 1; }
+.toast button { background: none; border: 0; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
+.toast-error { border-left-color: var(--danger); }
+.toast-info { border-left-color: var(--accent); }
+.toast.out { opacity: 0; transform: translateX(30px); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(10px); } }
+@media (max-width: 768px) { #toasts { left: 16px; right: 16px; top: calc(var(--header-h) + 8px); bottom: auto; max-width: none; } }
+
+/* Auth pages (login, 2FA, register) */
+.auth-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.auth-card { width: 100%; max-width: 380px; background: var(--surface); border-radius: 4px; box-shadow: 0 0 20px rgba(0,0,0,.4); overflow: hidden; }
+.auth-head { background: var(--chrome); border-bottom: 3px solid var(--accent); padding: 22px; text-align: center; color: var(--chrome-text); font-size: 22px; display: flex; gap: 10px; align-items: center; justify-content: center; }
+.auth-head img { width: 40px; height: 40px; }
+.auth-body { padding: 24px; }
+.auth-body h2 { font-size: 16px; font-weight: 500; margin-bottom: 16px; }
+.auth-body .btn { width: 100%; justify-content: center; padding: 11px; }
+
 @media (max-width: 768px) {
-  .sidebar { transform: translateX(-220px); z-index: 100; }
-  .sidebar.open { transform: translateX(0); }
+  .sidebar { transform: translateX(calc(-1 * var(--side-w))); }
+  body.sidebar-open .sidebar { transform: none; }
   .main { margin-left: 0 !important; }
-
-  /* Topbar: wrap actions below title on small screens */
-  .topbar {
-    padding: 14px 16px;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .page-title { font-size: 17px; }
-
-  /* Content */
-  .content { padding: 18px 14px; }
-
-  /* Cards */
+  .sidebar-toggle { display: inline-block; }
+  .desk-only { display: none; }
+  .header-logo { width: auto; padding-left: 4px; }
+  .header-user { display: none; }
+  .topbar { padding: 10px 14px; }
+  .page-title { font-size: 16px; }
+  .page-sub { display: none; }
+  .content { padding: 14px 12px; }
   .card { padding: 16px; margin-bottom: 14px; }
-
-  /* Tables: scroll horizontally inside the card instead of breaking the page layout */
   .table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .table-desktop { display: none !important; }
   .mobile-list { display: block; }
-
-  /* Stats */
   .stats-grid { gap: 10px; margin-bottom: 16px; }
   .stat-card { padding: 14px; }
   .stat-value { font-size: 22px !important; }
-
-  /* Buttons */
-  .btn-group { gap: 8px; }
   .section-header { flex-wrap: wrap; gap: 8px; }
-
-  /* Modal */
   .modal { padding: 20px 16px; }
-
-  /* Column visibility helpers */
   .col-hide-mobile { display: none !important; }
-
-  /* Topbar right-side actions: allow wrapping on small screens */
   .topbar-actions { flex-wrap: wrap; }
 }
-
-/* Very small phones (≤ 480px) */
 @media (max-width: 480px) {
   .stats-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
-  .stat-card { padding: 12px; }
-  .topbar { padding: 12px 14px; }
-  .content { padding: 14px 12px; }
-  .card { padding: 14px; }
   body { font-size: 13px; }
   .col-hide-sm { display: none !important; }
 }
 </style>
 {% block extra_head %}{% endblock %}
-<script>(function(){
-  var t = localStorage.getItem('erasarr-theme') || 'dark';
-  document.documentElement.setAttribute('data-theme', t);
-})();</script>
+<script>
+document.documentElement.setAttribute('data-theme', localStorage.getItem('erasarr-theme') || 'dark');
+// toast notifications for any page: toast('Saved'), toast('Failed: …', 'error'); errors stay until closed
+function toast(msg, kind) {
+  let box = document.getElementById('toasts');
+  if (!box) { box = document.createElement('div'); box.id = 'toasts'; box.setAttribute('aria-live', 'polite'); document.body.appendChild(box); }
+  const t = document.createElement('div');
+  t.className = 'toast toast-' + (kind || 'success');
+  t.innerHTML = '<span></span><button aria-label="Close">×</button>';
+  t.firstChild.textContent = msg;
+  const close = () => { t.classList.add('out'); setTimeout(() => t.remove(), 300); };
+  t.lastChild.onclick = close;
+  box.appendChild(t);
+  if (kind !== 'error') setTimeout(close, 5000);
+}
+</script>
 </head>
-<body>
+<body class="{% if not session.logged_in %}no-chrome{% endif %}">
 {% if session.logged_in %}
-<div class="sidebar-backdrop" id="sidebar-backdrop" onclick="closeSidebar()"></div>
+<header class="header">
+  <button class="header-btn sidebar-toggle" onclick="toggleSidebar()" aria-label="Toggle navigation">☰</button>
+  <a class="header-logo" href="{{ url_for('dashboard') }}"><img src="{{ url_for('static', filename='logo.svg') }}" alt="">Erasarr</a>
+  <button class="header-btn desk-only" onclick="toggleSidebar()" title="Show/hide sidebar" aria-label="Collapse sidebar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="display:block"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path class="side-fill" d="M5.5 7.5h1M5.5 10.5h1M5.5 13.5h1" stroke-linecap="round"/></svg></button>
+  <div class="header-spacer"></div>
+  <span class="header-user">{{ session.username }}</span>
+  <button class="header-btn" onclick="toggleTheme()" id="theme-btn" title="Toggle light/dark mode" aria-label="Toggle theme">☀</button>
+  <a class="header-btn" href="{{ url_for('logout') }}" title="Logout" aria-label="Logout"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="display:block"><path d="M12 3v9"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></a>
+</header>
+<div class="sidebar-backdrop" id="sidebar-backdrop" onclick="toggleSidebar()"></div>
 <aside class="sidebar">
-  <div class="sidebar-logo">
-    <div class="wordmark">Erasarr</div>
-    <div class="sub">Media Cleanup Automation</div>
-  </div>
   <nav class="sidebar-nav">
-    <div class="nav-label">Overview</div>
-    <a href="{{ url_for('dashboard') }}" class="nav-item {% if request.endpoint == 'dashboard' %}active{% endif %}">
-      <span class="nav-icon">⬡</span> Dashboard
-    </a>
-    <div class="nav-label">Configure</div>
-    <a href="{{ url_for('servers') }}" class="nav-item {% if request.endpoint == 'servers' %}active{% endif %}">
-      <span class="nav-icon">◈</span> Media Servers
-    </a>
-    <a href="{{ url_for('arr') }}" class="nav-item {% if request.endpoint == 'arr' %}active{% endif %}">
-      <span class="nav-icon">◉</span> Arr Apps
-    </a>
-    <a href="{{ url_for('settings') }}" class="nav-item {% if request.endpoint == 'settings' %}active{% endif %}">
-      <span class="nav-icon">◎</span> Actions
-    </a>
-    <div class="nav-label">Account</div>
-    <a href="{{ url_for('change_password') }}" class="nav-item {% if request.endpoint == 'change_password' %}active{% endif %}">
-      <span class="nav-icon">◌</span> Change Password
-    </a>
+    {% from "_icons.html" import icon %}
+    {% macro nav(endpoint, label) %}<a href="{{ url_for(endpoint) }}" class="nav-item {% if request.endpoint == endpoint %}active{% endif %}">{{ icon(endpoint) }} {{ label }}</a>{% endmacro %}
+    {{ nav('dashboard', 'Dashboard') }}
+    {{ nav('review', 'Library Review') }}
+    <div class="nav-label">Settings</div>
+    {{ nav('servers', 'Media Servers') }}
+    {{ nav('arr', 'Arr Apps') }}
+    {{ nav('settings', 'Actions') }}
+    {{ nav('change_password', 'Account & 2FA') }}
     <div class="nav-label">Backup</div>
-    <a href="/api/export-config" class="nav-item" title="Download config as JSON">
-      <span class="nav-icon">⬇</span> Export Config
-    </a>
-    <a href="#" class="nav-item" onclick="document.getElementById('import-file').click();return false;" title="Restore config from JSON">
-      <span class="nav-icon">⬆</span> Import Config
-    </a>
+    <a href="/api/export-config" class="nav-item" onclick="exportConfig();return false;" title="Download config as JSON (optionally password-encrypted)">{{ icon('export') }} Export Config</a>
+    <a href="#" class="nav-item" onclick="document.getElementById('import-file').click();return false;" title="Restore config from JSON">{{ icon('import') }} Import Config</a>
     <input type="file" id="import-file" accept=".json,application/json" style="display:none" onchange="importConfig(this)">
   </nav>
-  <div class="sidebar-footer">
-    Logged in as <strong>{{ session.username }}</strong><br>
-    <a href="{{ url_for('logout') }}">Logout →</a>
-    <div style="margin-top:8px;opacity:.6;">v{{ app_version }}</div>
-  </div>
+  <div class="sidebar-footer">v{{ app_version }}</div>
 </aside>
+<div class="modal-overlay hidden" id="pw-modal">
+  <div class="modal" style="width:min(420px,92vw);">
+    <div class="modal-title" id="pw-title"></div>
+    <p class="form-hint" id="pw-text" style="margin-bottom:14px;font-size:12px;"></p>
+    <form id="pw-form">
+      <div class="form-group"><label class="form-label">Password</label>
+        <input class="form-input" type="password" id="pw1" autocomplete="new-password"></div>
+      <div class="form-group" id="pw2-row"><label class="form-label">Repeat password</label>
+        <input class="form-input" type="password" id="pw2" autocomplete="new-password"></div>
+      <div class="flash flash-error" id="pw-err" hidden></div>
+      <div class="modal-footer" style="flex-wrap:wrap;">
+        <button class="btn btn-primary" type="submit" id="pw-ok"></button>
+        <button class="btn btn-ghost" type="button" id="pw-skip">Skip — no encryption</button>
+        <button class="btn btn-ghost" type="button" id="pw-cancel">Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
 {% endif %}
 <div class="main">
   {% if session.logged_in %}
   <div class="topbar">
-    <div style="display:flex;align-items:center;gap:14px;">
-      <button class="sidebar-toggle" id="sidebar-toggle" onclick="toggleSidebar()" title="Toggle sidebar" aria-label="Toggle navigation">☰</button>
-      <div>
-        <div class="page-title">{% block page_title %}{% endblock %}</div>
-        <div class="page-sub">{% block page_sub %}{% endblock %}</div>
-      </div>
+    <div>
+      <div class="page-title">{% block page_title %}{% endblock %}</div>
+      <div class="page-sub">{% block page_sub %}{% endblock %}</div>
     </div>
-    <div class="topbar-actions" style="display:flex;gap:10px;align-items:center;">
-      {% block topbar_actions %}{% endblock %}
-      <button class="theme-btn" onclick="toggleTheme()" id="theme-btn" title="Toggle light/dark mode">☀️</button>
-    </div>
+    <div class="topbar-actions" style="display:flex;gap:10px;align-items:center;">{% block topbar_actions %}{% endblock %}</div>
   </div>
   {% endif %}
-  <div class="content">
-    {% for cat, msg in get_flashed_messages(with_categories=true) %}
+  <div class="content {% block content_class %}{% endblock %}">
+    {% if session.logged_in %}{% for cat, msg in get_flashed_messages(with_categories=true) %}
     <div class="flash flash-{{ cat }}">{{ msg }}</div>
-    {% endfor %}
+    {% endfor %}{% endif %}
     {% block content %}{% endblock %}
   </div>
 </div>
 <script>
+function setThemeIcon() {
+  document.getElementById('theme-color').content = document.documentElement.getAttribute('data-theme') === 'light' ? '#ffffff' : '#2a2a2a';
+  var b = document.getElementById('theme-btn');
+  if (b) b.textContent = document.documentElement.getAttribute('data-theme') === 'light' ? '☾' : '☀';
+}
 function toggleTheme() {
-  var html = document.documentElement;
-  var next = html.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
-  html.setAttribute('data-theme', next);
+  var next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', next);
   localStorage.setItem('erasarr-theme', next);
-  document.getElementById('theme-btn').textContent = next === 'dark' ? '☀️' : '🌙';
+  setThemeIcon();
 }
 function toggleSidebar() {
-  var sidebar = document.querySelector('.sidebar');
-  var main = document.querySelector('.main');
-  if (!sidebar) return;
   if (window.innerWidth <= 768) {
-    sidebar.classList.toggle('open');
-    document.getElementById('sidebar-backdrop').classList.toggle('visible');
+    document.getElementById('sidebar-backdrop').classList.toggle('visible', document.body.classList.toggle('sidebar-open'));
   } else {
-    var collapsed = sidebar.classList.toggle('collapsed');
-    main.classList.toggle('sidebar-collapsed', collapsed);
-    localStorage.setItem('erasarr-sidebar-collapsed', collapsed ? 'true' : 'false');
+    localStorage.setItem('erasarr-sidebar-collapsed', document.body.classList.toggle('sidebar-collapsed'));
   }
 }
-function closeSidebar() {
-  var sidebar = document.querySelector('.sidebar');
-  if (sidebar) sidebar.classList.remove('open');
-  var backdrop = document.getElementById('sidebar-backdrop');
-  if (backdrop) backdrop.classList.remove('visible');
+setThemeIcon();
+if (localStorage.getItem('erasarr-sidebar-collapsed') === 'true') document.body.classList.add('sidebar-collapsed');
+/* ── Config export/import, optionally password-encrypted in the browser (Web Crypto: AES-256-GCM, PBKDF2-SHA256).
+   The server only ever sees plain JSON, as before; the password never leaves the browser. Web Crypto needs HTTPS/localhost. */
+const CFG_ITER = 600000;
+const toB64 = buf => { let s = ''; new Uint8Array(buf).forEach(b => s += String.fromCharCode(b)); return btoa(s); };
+const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function cfgKey(password, salt, iter) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter}, base,
+                                 {name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt']);
 }
-document.addEventListener('DOMContentLoaded', function() {
-  var t = document.documentElement.getAttribute('data-theme') || 'dark';
-  var btn = document.getElementById('theme-btn');
-  if (btn) btn.textContent = t === 'dark' ? '☀️' : '🌙';
-  if (window.innerWidth > 768) {
-    var sidebar = document.querySelector('.sidebar');
-    var main = document.querySelector('.main');
-    if (sidebar && main && localStorage.getItem('erasarr-sidebar-collapsed') === 'true') {
-      sidebar.classList.add('collapsed');
-      main.classList.add('sidebar-collapsed');
-    }
-  }
-  document.querySelectorAll('.sidebar .nav-item').forEach(function(link) {
-    link.addEventListener('click', function() {
-      if (window.innerWidth <= 768) closeSidebar();
-    });
+async function encryptConfig(text, password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({name: 'AES-GCM', iv}, await cfgKey(password, salt, CFG_ITER), new TextEncoder().encode(text));
+  return JSON.stringify({erasarr_encrypted: 1, cipher: 'AES-256-GCM', kdf: 'PBKDF2-SHA256', iterations: CFG_ITER,
+                         salt: toB64(salt), iv: toB64(iv), data: toB64(data)}, null, 2);
+}
+async function decryptConfig(enc, password) {  // throws on a wrong password (GCM tag check)
+  const key = await cfgKey(password, fromB64(enc.salt), enc.iterations);
+  return new TextDecoder().decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: fromB64(enc.iv)}, key, fromB64(enc.data)));
+}
+
+// resolves with the password, '' for Skip, null for Cancel
+function askPassword(o) {
+  const g = id => document.getElementById(id);
+  g('pw-title').textContent = o.title; g('pw-text').textContent = o.text; g('pw-ok').textContent = o.ok;
+  g('pw2-row').hidden = !o.confirm; g('pw-skip').hidden = !o.skip;
+  g('pw1').autocomplete = o.confirm ? 'new-password' : 'current-password';
+  g('pw1').value = g('pw2').value = '';
+  const err = m => { g('pw-err').hidden = !m; g('pw-err').textContent = m || ''; };
+  err(o.error);
+  g('pw-modal').classList.remove('hidden');
+  g('pw1').focus();
+  return new Promise(resolve => {
+    const done = v => { g('pw-modal').classList.add('hidden'); resolve(v); };
+    g('pw-cancel').onclick = () => done(null);
+    g('pw-skip').onclick = () => done('');
+    g('pw-form').onsubmit = e => {
+      e.preventDefault();
+      const p = g('pw1').value;
+      if (o.confirm && p.length < 8) return err('At least 8 characters' + (o.skip ? ', or Skip' : ''));
+      if (!p) return err('Enter the password');
+      if (o.confirm && p !== g('pw2').value) return err('Passwords do not match');
+      done(p);
+    };
   });
-});
-window.addEventListener('resize', function() {
-  var sidebar = document.querySelector('.sidebar');
-  var backdrop = document.getElementById('sidebar-backdrop');
-  var main = document.querySelector('.main');
-  if (!sidebar) return;
-  if (window.innerWidth > 768) {
-    sidebar.classList.remove('open');
-    if (backdrop) backdrop.classList.remove('visible');
-    if (localStorage.getItem('erasarr-sidebar-collapsed') === 'true') {
-      sidebar.classList.add('collapsed');
-      if (main) main.classList.add('sidebar-collapsed');
-    } else {
-      sidebar.classList.remove('collapsed');
-      if (main) main.classList.remove('sidebar-collapsed');
-    }
+}
+
+async function exportConfig() {
+  const r = await fetch('/api/export-config');
+  if (!r.ok || !(r.headers.get('Content-Type') || '').includes('json')) return alert('Export failed (session expired?)');
+  let text = await r.text(), name = 'erasarr-config.json';
+  if (!window.crypto || !crypto.subtle) {
+    if (!confirm('Encryption needs Erasarr opened over HTTPS. Download the config unencrypted (it contains your API keys)?')) return;
   } else {
-    sidebar.classList.remove('collapsed');
-    if (main) main.classList.remove('sidebar-collapsed');
+    const pw = await askPassword({title: 'Export config', ok: 'Encrypt & download', confirm: true, skip: true,
+      text: 'The file contains your Radarr/Sonarr/media server API keys. Protect it with a password? You need the same password to import it.'});
+    if (pw === null) return;
+    if (pw) { text = await encryptConfig(text, pw); name = 'erasarr-config.encrypted.json'; }
   }
-});
-function importConfig(input) {
-  var file = input.files[0];
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type: 'application/json'}));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function importConfig(input) {
+  const file = input.files[0];
   if (!file) return;
-  var fd = new FormData();
-  fd.append('config_file', file);
   input.value = '';
-  fetch('/api/import-config', {method:'POST', body:fd})
+  let text = await file.text(), data;
+  try { data = JSON.parse(text); } catch (e) { return alert('Import failed: not a JSON file'); }
+  if (data && data.erasarr_encrypted) {
+    if (!window.crypto || !crypto.subtle) return alert('This file is encrypted. Open Erasarr over HTTPS to import it.');
+    let error = '';
+    for (;;) {
+      const pw = await askPassword({title: 'Encrypted config', ok: 'Decrypt & import', error,
+                                    text: 'This file was exported with a password. Enter it to import.'});
+      if (pw === null) return;
+      try { text = await decryptConfig(data, pw); break; } catch (e) { error = 'Wrong password'; }
+    }
+  }
+  const fd = new FormData();
+  fd.append('config_file', new Blob([text], {type: 'application/json'}), 'erasarr-config.json');
+  fetch('/api/import-config', {method: 'POST', body: fd})
     .then(function(r){return r.json();})
     .then(function(d){
       if (d.ok) { alert('Config imported successfully. The page will reload.'); location.reload(); }

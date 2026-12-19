@@ -140,6 +140,24 @@ class EmbyClient:
             })
         return items
 
+    def get_library(self):
+        """All movies and series (Library Review): ids to match against Radarr/Sonarr, path, size, metadata."""
+        items, start = [], 0
+        while True:
+            data = self._get("/Items", {"IncludeItemTypes": "Movie,Series", "Recursive": "true", "StartIndex": start, "Limit": 1000,
+                                        "Fields": "Path,ProviderIds,Genres,Overview,ProductionYear,CommunityRating,MediaSources,DateCreated,Status"})
+            page = data.get("Items", [])
+            items.extend(page)
+            start += len(page)
+            if start >= data.get("TotalRecordCount", 0) or not page:
+                return items
+
+    def get_poster(self, item_id: str):
+        r = requests.get(f"{self.address}/Items/{item_id}/Images/Primary", params={"maxHeight": 450},
+                         headers=self._auth_headers(), timeout=15)
+        r.raise_for_status()
+        return r.content, r.headers.get("Content-Type", "image/jpeg")
+
     def delete_item(self, item_id: str):
         """Delete an item and its media file directly from the server."""
         r = requests.delete(
@@ -296,6 +314,18 @@ class RadarrClient:
     def movie_has_tag(self, movie: dict, tag_id: int) -> bool:
         return tag_id in movie.get("tags", [])
 
+    def delete_movie(self, movie_id: int, exclude: bool = False):
+        """Remove the movie from Radarr together with its files (Library Review)."""
+        r = requests.delete(f"{self.address}/api/v3/movie/{movie_id}", timeout=60, params={
+            "apikey": self.api_key, "deleteFiles": "true", "addImportExclusion": str(exclude).lower()})
+        r.raise_for_status()
+
+    def unmonitor_and_delete_files(self, movie_id: int):
+        """Library Review 'keep history' mode: stays in Radarr, unmonitored (no new download), file deleted."""
+        movie = self._get(f"/movie/{movie_id}")
+        self.unmonitor_movie(movie)
+        self.delete_movie_file(movie)
+
     def delete_movie_file(self, movie: dict):
         if "movieFile" in movie:
             file_id = movie["movieFile"]["id"]
@@ -357,6 +387,29 @@ class SonarrClient:
             json={"id": 0, "label": label}, timeout=15
         )
         return r.json()["id"]
+
+    def delete_series(self, series_id: int, exclude: bool = False):
+        """Remove the series from Sonarr together with its files (Library Review)."""
+        r = requests.delete(f"{self.address}/api/v3/series/{series_id}", timeout=60, params={
+            "apikey": self.api_key, "deleteFiles": "true", "addImportListExclusion": str(exclude).lower()})
+        r.raise_for_status()
+
+    def unmonitor_and_delete_files(self, series_id: int, season: int = None):
+        """Library Review 'keep history' mode for a show or one season: unmonitor first (so nothing gets searched),
+        then delete the episode files. The series stays in Sonarr with its history."""
+        series = self._get(f"/series/{series_id}")
+        if season is None:
+            series["monitored"] = False
+        for s in series.get("seasons", []):
+            if season is None or s["seasonNumber"] == season:
+                s["monitored"] = False
+        self._put(f"/series/{series_id}", series)
+        ep_ids = [e["id"] for e in self.get_episodes(series_id) if season is None or e["seasonNumber"] == season]
+        if ep_ids:
+            self._put("/episode/monitor", {"episodeIds": ep_ids, "monitored": False})
+        for f in self._get("/episodefile", f"seriesId={series_id}"):
+            if season is None or f.get("seasonNumber") == season:
+                self._delete(f"/episodefile/{f['id']}")
 
     def series_has_tag(self, series: dict, tag_id: int) -> bool:
         return tag_id in series.get("tags", [])

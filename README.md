@@ -15,6 +15,16 @@ No Trakt.tv required. Reads watch history directly from your media server.
 5. Takes configurable **actions** per rule: unmonitor, delete file, add tag
 6. Respects a **delay** — wait N days after watching before acting
 7. Runs on a **schedule** you define, or manually via the web UI
+8. **Library Review** — go through everything on disk in Radarr/Sonarr and decide keep or delete: swipe cards
+   (phone) or an arr-style list with multi-select (desktop). Filter by source, folder, type, genre (include/exclude)
+   and rating; decisions are remembered. Swipe left deletes after a 3-second countdown you can cancel (tap a show
+   for single seasons); deleting several items in the list always asks first. Delete mode (⚙ Options): files +
+   unmonitor (stays in Radarr/Sonarr with its history) or remove from Radarr/Sonarr (optional list exclusion).
+   Items only on Jellyfin/Emby are listed with a badge and deleted through the media server. ✕ Finish shows the
+   space freed per folder. Try it on sample data: `docker compose -f docker-compose.demo.yml up --build -d`.
+9. Optional **two-factor login** (TOTP, any authenticator app) under *Account & 2FA*
+10. **Config export/import with optional password**: the export (it holds your API keys) can be encrypted in the
+   browser (AES-256-GCM, PBKDF2-SHA256 600k); import detects an encrypted file and asks for the password. Needs HTTPS.
 
 ---
 
@@ -197,6 +207,9 @@ pip install -r app/requirements.txt
 CLI="python app/cli.py --data /tmp/erasarr-test" python3 tests/smoke_test.py http://127.0.0.1:5000
 ```
 
+Browser-side logic (Library Review page, config export encryption) is checked with Node, no packages:
+`node tests/ui_check.js`.
+
 CI (`.github/workflows/docker-publish.yml`) builds the image and runs that test against the container on every pull
 request and push, on `ubuntu-latest` and `ubuntu-26.04`. Only when it passes does it publish `ghcr.io/nenchi/erasarr`: `latest` on pushes to main,
 `x.y.z` + `latest` on a `vx.y.z` tag.
@@ -208,7 +221,7 @@ for each update and the test runs on it. **Minor and patch updates of the pip pa
 **Python minor** version (3.14 → 3.15) stay a PR to merge by hand.
 
 **Manual release:** bump `APP_VERSION` in `app/app.py`, commit, tag `vX.Y.Z` (CI checks that the tag matches) and
-push the tag.
+push the tag. A push that changes `APP_VERSION` itself makes no automatic release, even if requirements changed too.
 
 ---
 
@@ -243,6 +256,9 @@ Add SSL via Let's Encrypt / Certbot.
 - Check the delay — items may be in "Pending" status
 - Try a Dry Run first to see what would happen
 
+**Lost your 2FA device?**
+- `docker exec erasarr python cli.py --data /data --disable-2fa <user>`, then log in with your password
+
 **Want to reprocess something?**
 - Clear state from the Dashboard (resets all tracking)
 - Or manually edit `data/state.json`
@@ -260,6 +276,12 @@ This tool is provided **as-is**, for personal use only, as an automation utility
 - Use this software **at your own risk**. Always test with a **Dry Run** before enabling live deletions.
 
 ---
+
+## Credits
+
+App logos in `app/static/icons/` (Radarr, Sonarr, Jellyfin, Emby) are from
+[homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons) (Apache-2.0). The names and logos belong
+to their projects; they are only used to show which app a connection is for.
 
 ## License
 

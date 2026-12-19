@@ -1,0 +1,13 @@
+{% extends "_auth.html" %}
+{% block title %}Two-factor — Erasarr{% endblock %}
+{% block auth %}
+<h2>Two-factor authentication</h2>
+<form method="POST">
+  <div class="form-group">
+    <label class="form-label">6-digit code from your authenticator app</label>
+    <input class="form-input" name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" autocomplete="one-time-code" required autofocus>
+  </div>
+  <button class="btn btn-primary" type="submit">Verify</button>
+</form>
+<div class="form-hint" style="margin-top:14px;">Lost your device? Run <code>python cli.py --disable-2fa USER</code> in the container.</div>
+{% endblock %}

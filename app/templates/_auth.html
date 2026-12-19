@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-head"><img src="{{ url_for('static', filename='logo.svg') }}" alt="">Erasarr</div>
+    <div class="auth-body">
+      {% for cat, msg in get_flashed_messages(with_categories=true) %}<div class="flash flash-{{ cat }}">{{ msg }}</div>{% endfor %}
+      {% block auth %}{% endblock %}
+    </div>
+  </div>
+</div>
+{% endblock %}

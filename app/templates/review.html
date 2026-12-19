@@ -1,0 +1,721 @@
+{% extends "base.html" %}
+{% block title %}Library Review — Erasarr{% endblock %}
+{% block page_title %}Library Review{% endblock %}
+{% block page_sub %}Keep or delete what's on disk — decisions are remembered{% endblock %}
+{% block content_class %}wide{% endblock %}
+{% block topbar_actions %}
+<div class="seg" role="tablist">
+  <button class="btn btn-sm" id="v-swipe" onclick="setView('swipe')">⇆ Swipe</button>
+  <button class="btn btn-sm" id="v-list" onclick="setView('list')">☰ List</button>
+  <button class="btn btn-sm" id="v-small" onclick="setView('small')" title="Small posters">▦ Posters</button>
+  <button class="btn btn-sm" id="v-large" onclick="setView('large')" title="Large posters">▣ Large</button>
+</div>
+<button class="btn btn-ghost btn-sm" id="opts-btn" onclick="$('opts').classList.remove('hidden')" title="Delete options">⚙ Options</button>
+<button class="btn btn-ghost btn-sm" onclick="load()" title="Reload from Radarr/Sonarr">↻ Refresh</button>
+{% endblock %}
+{% block extra_head %}
+<style>
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+.seg .btn { border-radius: 0; background: transparent; color: var(--muted); }
+.seg .btn.on { background: var(--accent); color: #fff; }
+.filter-box { margin-bottom: 4px; }
+.filter-box summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 6px 0 10px; list-style: none; user-select: none; }
+.filter-box summary::-webkit-details-marker { display: none; }
+.filter-box summary:hover { color: var(--text); }
+.filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; align-items: flex-end; }
+.filters label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); min-width: 130px; flex: 1 1 130px; max-width: 220px; }
+.marked { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 14px;
+  background: rgba(240,80,80,.1); border: 1px solid rgba(240,80,80,.35); border-radius: 4px; }
+.marked b { color: var(--danger); }
+.muted { color: var(--muted); }
+#status a { color: var(--accent); }
+
+/* Swipe */
+.deck-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.deck { position: relative; width: min(360px, 92vw); height: min(540px, 68vh); }
+.swipe-card { position: absolute; inset: 0; border-radius: 8px; overflow: hidden; background: var(--surface2);
+  box-shadow: 0 6px 24px rgba(0,0,0,.45); touch-action: pan-y; user-select: none; cursor: grab; transition: transform .25s; }
+.swipe-card:first-child:not(:last-child) { transform: scale(.95) translateY(10px); filter: brightness(.7); }
+.swipe-card img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.swipe-card .info { position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 16px 16px; color: #fff;
+  background: linear-gradient(transparent, rgba(0,0,0,.92) 45%); }
+.swipe-card h3 { font-size: 20px; font-weight: 500; }
+.swipe-card .meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; font-size: 12px; }
+.swipe-card .meta span.st-continuing { background: rgba(39,194,76,.85); color: #000; }
+.swipe-card .meta span.st-upcoming { background: rgba(79,156,249,.85); color: #000; }
+.swipe-card .meta span.warnb { background: rgba(255,165,0,.85); color: #000; }
+.swipe-card .meta span { background: rgba(255,255,255,.15); padding: 2px 8px; border-radius: 99px; }
+.swipe-card p { font-size: 12px; line-height: 1.45; color: #ccc; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.stamp { position: absolute; top: 24px; padding: 4px 12px; border: 3px solid; border-radius: 6px; font-size: 26px; font-weight: 700; opacity: 0; transition: opacity .1s; }
+.stamp.keep { left: 20px; color: var(--success); transform: rotate(-12deg); }
+.stamp.del { right: 20px; color: var(--danger); transform: rotate(12deg); }
+.swipe-card[data-dir=keep] .stamp.keep, .swipe-card[data-dir=delete] .stamp.del { opacity: 1; }
+.del-box { position: absolute; inset: 0; background: rgba(0,0,0,.82); color: #fff; padding: 22px 18px; display: flex;
+  flex-direction: column; gap: 8px; font-size: 13px; overflow-y: auto; animation: fade .2s; }
+.del-box h4 { font-size: 15px; font-weight: 500; margin-bottom: 6px; }
+.del-box > div { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.del-box .ok { color: var(--success); } .del-box .bad { color: var(--danger); }
+.del-box .err { flex-basis: 100%; color: var(--danger); font-size: 11px; padding-left: 22px; }
+.cd-n { font-size: 22px; color: var(--danger); }
+.cd-bar { height: 4px; background: var(--danger); border-radius: 2px; animation: cd 3s linear forwards; }
+.cd-cancel { margin-top: auto; justify-content: center; padding: 14px; font-size: 16px; color: #fff; border-color: #fff; }
+@keyframes cd { from { width: 100%; } to { width: 0; } }
+.season-pick { display: flex; gap: 10px; align-items: center; padding: 8px 4px; border-bottom: 1px solid rgba(255,255,255,.12); cursor: pointer; }
+.season-pick input { width: 18px; height: 18px; accent-color: var(--danger); }
+.pick-btns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.pick-btns .btn-ghost { color: #fff; border-color: #888; }
+.tap-hint { display: inline-block; font-size: 11px; margin-bottom: 6px; padding: 2px 8px; border: 1px solid rgba(255,255,255,.5); border-radius: 99px; }
+.loading { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 40px 16px;
+  text-align: center; height: 100%; border: 2px dashed var(--border); border-radius: 8px; }
+.spin.big { width: 34px; height: 34px; border-width: 3px; border-color: var(--border); border-top-color: var(--accent); }
+.spin { width: 12px; height: 12px; border: 2px solid #666; border-top-color: #fff; border-radius: 50%; display: inline-block; animation: spin .7s linear infinite; flex-shrink: 0; }
+.swipe-card.gone { transition: transform .4s, opacity .4s; transform: scale(.6) translateY(40px) !important; opacity: 0; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes fade { from { opacity: 0; } }
+.deck-top { width: min(360px, 92vw); display: flex; gap: 10px; align-items: center; justify-content: space-between; font-size: 12px; }
+.deck-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+  border: 2px dashed var(--border); border-radius: 8px; color: var(--muted); padding: 20px; }
+.deck-btns { display: flex; gap: 18px; align-items: center; }
+.round { width: 60px; height: 60px; border-radius: 50%; border: 2px solid; background: var(--surface); font-size: 24px; cursor: pointer; }
+.round.del { border-color: var(--danger); color: var(--danger); }
+.round.keep { border-color: var(--success); color: var(--success); }
+
+/* Posters (small / large), same selection and bulk bar as the list */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 14px; padding: 12px 0; }
+.large .tiles { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 18px; }
+.tile { position: relative; display: flex; flex-direction: column; cursor: pointer; border-radius: 4px; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--border); border-bottom: 3px solid var(--border); }
+.tile:hover { border-color: var(--accent); }
+.tile.sel { outline: 2px solid var(--accent); }
+.tile.d-delete { border-bottom-color: var(--danger); }
+.tile.d-keep { border-bottom-color: var(--success); }
+.tile img, .tile .noimg { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; background: var(--hover); display: block; }
+.tile input { position: absolute; top: 6px; left: 6px; width: 18px; height: 18px; z-index: 1; }
+.tile .tdec { position: absolute; top: 6px; right: 6px; }
+.tile .tt { padding: 6px 8px; font-size: 12px; line-height: 1.35; }
+.tile .tt b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.tile .more { margin-top: 4px; }
+.small .tile .more { display: none; }
+.small .row-head, .large .row-head { grid-template-columns: 24px 0 1fr; }
+.small .row-head > span:nth-child(n+4), .large .row-head > span:nth-child(n+4) { display: none; }
+@media (max-width: 768px) { .tiles { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+  .large .tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; } }
+
+.pager { display: flex; gap: 6px; align-items: center; justify-content: center; flex-wrap: wrap; margin: 12px 0; font-size: 13px; color: var(--muted); }
+.pager span { padding: 0 8px; }
+.pager select { width: auto; margin-left: 10px; }
+
+/* List */
+.bulk { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+  padding: 10px 12px; background: var(--toolbar); border: 1px solid var(--border); border-radius: 4px; margin-top: 10px; }
+.row, .row-head { display: grid; grid-template-columns: 24px 40px minmax(0,1fr) 70px 56px 80px 84px; gap: 12px; align-items: center;
+  padding: 6px 12px; border-bottom: 1px solid var(--border); border-left: 3px solid transparent; }
+.row-head { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+.row { cursor: pointer; }
+.row:hover { background: var(--hover); }
+.row.sel { background: rgba(79,156,249,.1); }
+.row.d-delete { border-left-color: var(--danger); }
+.row.d-keep { border-left-color: var(--success); }
+.row.season { padding-left: 64px; grid-template-columns: 24px minmax(0,1fr) 70px 56px 80px 84px; }
+.row.season .noimg { display: none; }
+.exp { background: none; border: 1px solid var(--border); color: var(--muted); border-radius: 4px; font-size: 11px; padding: 1px 6px; margin-left: 6px; cursor: pointer; }
+.opt-h { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 14px 0 8px; }
+.mode-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mode-card { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 12px 12px 12px 36px; border: 1px solid var(--border);
+  border-radius: 6px; cursor: pointer; font-size: 12px; color: var(--muted); line-height: 1.4; }
+.mode-card b { font-size: 14px; font-weight: 500; color: var(--text); }
+.mode-card input { position: absolute; left: 12px; top: 14px; accent-color: var(--accent); }
+.mode-card:has(input:checked) { border-color: var(--accent); background: rgba(79,156,249,.07); }
+.mode-card .tag { align-self: flex-start; font-size: 10px; padding: 1px 7px; border-radius: 99px; background: var(--success); color: #fff; }
+#exclude-row { margin-top: 8px; }
+.opt-note { font-size: 11px; color: var(--muted); margin-top: 8px; }
+@media (max-width: 560px) { .mode-cards { grid-template-columns: 1fr; } }
+.row img, .row .noimg { width: 40px; height: 60px; object-fit: cover; border-radius: 2px; background: var(--surface2); }
+.row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .sub { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row input, .row-head input { width: 16px; height: 16px; accent-color: var(--accent); }
+@media (max-width: 768px) {
+  .filters label { max-width: none; flex-basis: calc(50% - 5px); min-width: 0; }
+  /* card fits between header/toolbar and the buttons: whole deck visible without scrolling */
+  .deck { height: max(320px, calc(100dvh - 300px)); }
+  .deck-btns { gap: 28px; }
+  .row, .row-head { grid-template-columns: 24px 40px minmax(0,1fr) 70px; gap: 10px; padding: 6px 8px; }
+  .row.season { padding-left: 30px; grid-template-columns: 24px minmax(0,1fr) 70px; }
+  .row .c-kind, .row .c-rating, .row .c-dec, .row-head .c-kind, .row-head .c-rating, .row-head .c-dec { display: none; }
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div id="status" class="muted" style="margin-bottom:10px;"></div>
+
+<details class="filter-box" id="filter-box" open>
+<summary>☰ Filters <span id="filter-n" class="badge badge-blue" hidden></span></summary>
+<div class="filters" onchange="selected.clear(); page = 0; render()">
+  <label>Type <select class="form-select" id="kind"><option value="">All</option><option value="movie">Movies</option><option value="series">TV Shows</option></select></label>
+  <label>Source <select class="form-select" id="source"><option value="">All</option>
+    <option value="arr">In Radarr/Sonarr</option><option value="noarr">Not in Radarr/Sonarr</option></select></label>
+  <label>Folder <select class="form-select" id="folder"><option value="">Any</option></select></label>
+  <label>Show status <select class="form-select" id="status"><option value="">Any</option>
+    <option value="continuing">Continuing</option><option value="ended">Ended</option><option value="upcoming">Upcoming</option></select></label>
+  <label>Genre <select class="form-select" id="genre"><option value="">Any</option></select></label>
+  <label>Exclude genre <select class="form-select" id="xgenre"><option value="">None</option></select></label>
+  <label>Min rating <select class="form-select" id="rating">
+    <option value="0">Any</option>{% for r in range(4, 10) %}<option value="{{ r }}">★ {{ r }}+</option>{% endfor %}</select></label>
+  <label>Max rating <select class="form-select" id="maxrating">
+    <option value="99">Any</option>{% for r in range(3, 10) %}<option value="{{ r }}">≤ ★ {{ r }}</option>{% endfor %}</select></label>
+  <label>Year from <input class="form-input" id="yfrom" type="number" min="1900" max="2100" placeholder="Any"></label>
+  <label>Year to <input class="form-input" id="yto" type="number" min="1900" max="2100" placeholder="Any"></label>
+  <label>Sort <select class="form-select" id="sort">
+    <option value="size">Largest first</option><option value="sizeAsc">Smallest first</option>
+    <option value="rating">Lowest rated first</option><option value="added">Oldest added first</option>
+    <option value="year">Oldest release first</option><option value="title">Title</option></select></label>
+  <label class="list-only">Show <select class="form-select" id="show">
+    <option value="none">Undecided</option><option value="delete">Marked for deletion</option>
+    <option value="keep">Kept</option><option value="all">All</option></select></label>
+  <label class="list-only">Search <input class="form-input" id="q" type="search" oninput="selected.clear(); page = 0; render()"></label>
+</div>
+</details>
+
+<div class="marked" id="marked" hidden>
+  <span>🗑 <b id="marked-n"></b> marked for deletion · <span id="marked-size"></span></span>
+  <span style="flex:1"></span>
+  <button class="btn btn-ghost btn-sm" onclick="$('show').value='delete'; setView('list')">Review list</button>
+  <button class="btn btn-danger btn-sm" onclick="askDelete(dedupe(items.filter(i => i.decision === 'delete')))">🗑 Delete all marked</button>
+</div>
+
+<div id="swipe-view" class="deck-wrap" hidden>
+  <div class="deck-top"><span class="muted" id="deck-count"></span><span class="muted" id="freed"></span>
+    <button class="btn btn-ghost btn-sm" onclick="showStats()" title="Stop and show what was cleaned up">✕ Finish</button></div>
+  <div class="deck" id="deck"></div>
+  <div class="deck-btns">
+    <button class="round del" onclick="swipeBtn('delete')" title="Delete (←)" aria-label="Delete">✕</button>
+    <button class="round keep" onclick="swipeBtn('keep')" title="Keep (→)" aria-label="Keep">✓</button>
+  </div>
+  <div class="muted" style="font-size:12px;" id="swipe-hint"></div>
+</div>
+
+<div id="list-view" hidden>
+  <div class="row-head">
+    <input type="checkbox" id="all" aria-label="Select all shown"><span></span><span id="list-count"></span>
+    <span class="c-kind">Type</span><span class="c-rating">Rating</span><span>Size</span><span class="c-dec">Decision</span>
+  </div>
+  <div id="rows"></div>
+  <div class="pager" id="pager"></div>
+  <div class="bulk">
+    <span id="sel-n" class="muted"></span><span style="flex:1"></span>
+    <button class="btn btn-ghost btn-sm" onclick="bulk('keep')">✓ Keep</button>
+    <button class="btn btn-ghost btn-sm" onclick="bulk('delete')">✕ Mark delete</button>
+    <button class="btn btn-ghost btn-sm" onclick="bulk(null)">↺ Forget</button>
+    <button class="btn btn-danger btn-sm" onclick="askDelete(dedupe(selItems()))">🗑 Delete now</button>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="opts" onclick="if (event.target === this) closeOpts()">
+  <div class="modal" style="width:min(620px,94vw);">
+    <button class="modal-close" onclick="closeOpts()" aria-label="Close">✕</button>
+    <div class="modal-title">Delete options</div>
+    <div class="opt-h">When you delete something</div>
+    <div class="mode-cards" onchange="saveOpts()">
+      <label class="mode-card"><input type="radio" name="mode" id="mode-unmonitor" value="unmonitor">
+        <b>Delete files, keep entry</b><span class="tag">Recommended</span>
+        <span>Files are deleted. It stays in Radarr/Sonarr, unmonitored, with its history, so nothing downloads again.</span></label>
+      <label class="mode-card"><input type="radio" name="mode" id="mode-remove" value="remove">
+        <b>Remove from Radarr/Sonarr</b>
+        <span>The entry and its files are removed. History is gone; it can be added again later.</span></label>
+    </div>
+    <label class="check-item" id="exclude-row"><input type="checkbox" id="del-exclude" onchange="saveOpts()">
+      <span><span class="check-item-label">Add import list exclusion</span><br><span class="check-item-sub">Import lists won't add it back</span></span></label>
+    <div class="opt-note">Seasons are always "delete files, keep entry": the show stays. Items only on Jellyfin/Emby are deleted there.</div>
+    <div class="opt-h">Safety</div>
+    <div class="toggle-row">
+      <div><div class="toggle-label">3-second countdown</div><div class="toggle-desc">After swiping left or deleting seasons, time to cancel. Off = deletes immediately</div></div>
+      <label class="toggle-switch"><input type="checkbox" id="opt-countdown" onchange="saveOpts()"><span class="toggle-track"></span></label>
+    </div>
+    <div class="toggle-row">
+      <div><div class="toggle-label">Confirm single deletions</div><div class="toggle-desc">Deleting several items always asks first; this asks for one item too</div></div>
+      <label class="toggle-switch"><input type="checkbox" id="opt-confirm" onchange="saveOpts()"><span class="toggle-track"></span></label>
+    </div>
+    <div class="modal-footer"><button class="btn btn-primary" onclick="closeOpts()">Done</button></div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="intro-modal">
+  <div class="modal" style="width:min(440px,92vw);">
+    <div class="modal-title" style="color:var(--warn)">Before you swipe</div>
+    <p style="margin-bottom:10px;"><b style="color:var(--danger)">← Swipe left deletes</b> <span id="intro-how"></span>
+      <span id="intro-mode"></span></p>
+    <p style="margin-bottom:10px;"><b style="color:var(--success)">Swipe right →</b> keeps it: nothing in Radarr, Sonarr or on disk changes.</p>
+    <p class="muted" style="font-size:12px;">Change this any time under ⚙ Options.</p>
+    <div class="modal-footer">
+      <button class="btn btn-primary" onclick="closeIntro()">Got it</button>
+      <button class="btn btn-ghost" onclick="$('opt-confirm').checked = true; saveOpts(); closeIntro()">Ask me before each delete</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="stats-modal">
+  <div class="modal">
+    <div class="modal-title">Cleanup summary</div>
+    <div class="stats-grid" style="grid-template-columns:repeat(3,1fr);">
+      <div class="stat-card"><div class="stat-label">Space freed</div><div class="stat-value" id="st-freed"></div></div>
+      <div class="stat-card"><div class="stat-label">Deleted</div><div class="stat-value" id="st-deleted"></div></div>
+      <div class="stat-card"><div class="stat-label">Kept</div><div class="stat-value" id="st-kept"></div></div>
+    </div>
+    <table class="table"><thead><tr><th>Folder</th><th>Deleted</th><th>Freed</th></tr></thead><tbody id="st-folders"></tbody></table>
+    <div class="modal-footer">
+      <button class="btn btn-primary" onclick="resetStats()">Done — start a new session</button>
+      <button class="btn btn-ghost" onclick="$('stats-modal').classList.add('hidden')">Keep reviewing</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="del-modal">
+  <div class="modal">
+    <div class="modal-title" style="color:var(--danger)">Delete from disk</div>
+    <p id="del-text"></p>
+    <ul id="del-names" style="margin:12px 0 0 20px;font-size:13px;"></ul>
+    <p class="muted" id="del-how" style="margin-top:12px;font-size:12px;"></p>
+    <div class="modal-footer">
+      <button class="btn btn-danger" id="del-go" onclick="$('del-modal').classList.add('hidden'); confirmed()">Delete</button>
+      <button class="btn btn-ghost" onclick="$('del-modal').classList.add('hidden')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const fmtSize = n => { const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']; let i = 0; while (n >= 1024 && i < 5) { n /= 1024; i++; } return n.toFixed(i > 2 ? 1 : 0) + ' ' + u[i]; };
+const KIND = {movie: 'Movie', series: 'Series', season: 'Season'};  // a lookup, not an inline object: two opening braces would be read by Jinja
+const sum = list => list.reduce((a, i) => a + i.size, 0);
+const FIELDS = ['source', 'folder', 'status', 'kind', 'genre', 'xgenre', 'rating', 'maxrating', 'yfrom', 'yto', 'sort', 'show', 'q'];
+const saved = JSON.parse(localStorage.getItem('erasarr-review') || '{}');
+let items = [], selected = new Set(), pending = [], expanded = new Set();
+// big libraries: list/posters show one page; select-all and totals still cover the whole filtered list
+let page = 0, perPage = +saved.perPage || 100;
+// a show and one of its seasons both picked: the show covers the season
+const dedupe = list => { const keys = new Set(list.map(i => i.key)); return list.filter(i => !keys.has(i.parent)); };
+// phone or tablet (touch screen) → swipe first and filters folded away; desktop → list
+const MOBILE = matchMedia('(max-width: 768px), (pointer: coarse)').matches;
+let view = saved.view || (MOBILE ? 'swipe' : 'list');
+if (MOBILE) $('filter-box').open = false;
+
+async function post(url, body) {
+  try {
+    const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    return await r.json();
+  } catch (e) { return {ok: false, error: e.message}; }
+}
+
+// a season has no year of its own: its show's
+const yearOf = i => +(i.kind === 'season' ? items.find(p => p.key === i.parent)?.year : i.year) || 0;
+
+function filtered(undecidedOnly) {
+  const v = Object.fromEntries(FIELDS.map(f => [f, $(f).value]));
+  const show = undecidedOnly ? 'none' : v.show, q = v.q.toLowerCase();
+  const cmp = {
+    size: (a, b) => b.size - a.size, sizeAsc: (a, b) => a.size - b.size, rating: (a, b) => a.rating - b.rating,
+    added: (a, b) => a.added.localeCompare(b.added), year: (a, b) => (a.year || 9999) - (b.year || 9999),
+    title: (a, b) => a.title.localeCompare(b.title),
+  }[v.sort];
+  const seasonsToo = show === 'delete' || show === 'keep';  // marked seasons are listed on their own there
+  return items.filter(i => (i.kind !== 'season' || seasonsToo) && (!v.source || (v.source === 'noarr') === !!i.noarr)
+    && (!v.folder || i.folder === v.folder || (i.kind === 'season' && items.find(p => p.key === i.parent)?.folder === v.folder)) && (!v.kind || i.kind === v.kind || (i.kind === 'season' && v.kind === 'series')) && (!v.status || (i.kind === 'season' ? items.find(p => p.key === i.parent)?.status : i.status) === v.status)
+    && (!v.genre || i.genres.includes(v.genre))
+    && (!v.xgenre || !i.genres.includes(v.xgenre)) && i.rating >= +v.rating && i.rating <= +v.maxrating
+    && (!v.yfrom || yearOf(i) >= +v.yfrom) && (!v.yto || (yearOf(i) && yearOf(i) <= +v.yto))
+    && (show === 'all' || (show === 'none' ? !i.decision : i.decision === show))
+    && (undecidedOnly || !q || i.title.toLowerCase().includes(q))).sort(cmp);
+}
+
+function setView(v) { view = v; selected.clear(); page = 0; render(); }
+
+function render() {
+  const st = {view, perPage}; FIELDS.forEach(f => st[f] = $(f).value);
+  const active = ['source', 'folder', 'status', 'kind', 'genre', 'xgenre', 'yfrom', 'yto', 'q'].filter(f => $(f).value).length
+    + (+$('rating').value > 0) + (+$('maxrating').value < 99);
+  $('filter-n').hidden = !active; $('filter-n').textContent = active;
+  localStorage.setItem('erasarr-review', JSON.stringify(st));
+  ['swipe', 'list', 'small', 'large'].forEach(v => $('v-' + v).classList.toggle('on', view === v));
+  $('swipe-view').hidden = view !== 'swipe'; $('list-view').hidden = view === 'swipe';
+  $('list-view').className = view;  // 'list', or 'small'/'large' for posters
+  document.querySelectorAll('.list-only').forEach(e => e.hidden = view === 'swipe');
+  const marked = dedupe(items.filter(i => i.decision === 'delete'));
+  $('marked').hidden = !marked.length;
+  $('marked-n').textContent = marked.length; $('marked-size').textContent = fmtSize(sum(marked));
+  view === 'swipe' ? renderDeck() : renderList();
+  // first swipe session without confirmation: say once what left/right do
+  if (view === 'swipe' && !opts.confirm && !localStorage.getItem('erasarr-swipe-intro')) {
+    $('intro-mode').textContent = opts.mode === 'remove' ? 'It is removed from Radarr/Sonarr together with its files.'
+      : 'Its files are deleted and it is unmonitored (stays in Radarr/Sonarr, won\'t download again).';
+    $('intro-how').textContent = opts.countdown ? 'after a 3-second countdown: tap Cancel to stop it.' : 'immediately, without asking.';
+    $('intro-modal').classList.remove('hidden');
+  }
+}
+
+/* ── Swipe ── */
+const STATUS = {continuing: ['Continuing', 'green'], ended: ['Ended', 'gray'], upcoming: ['Upcoming', 'blue']};
+const statusBadge = i => STATUS[i.status] ? `<span class="badge badge-${STATUS[i.status][1]}">${STATUS[i.status][0]}</span>` : '';
+const noArr = i => i.noarr ? `Not in ${i.kind === 'movie' ? 'Radarr' : 'Sonarr'} · ${esc(i.instance)}` : '';
+
+function card(i) {
+  return `<div class="swipe-card">${i.poster ? `<img src="${esc(i.poster)}" alt="">` : ''}
+    <div class="stamp keep">KEEP</div><div class="stamp del">DELETE</div>
+    <div class="info"><h3>${esc(i.title)} <span class="muted">${esc(i.year)}</span></h3>
+      <div class="meta">${i.noarr ? `<span class="warnb">${noArr(i)}</span>` : ''}<span>${i.kind === 'movie' ? 'Movie' : 'TV Show'}</span>${STATUS[i.status] ? `<span class="st-${i.status}">${STATUS[i.status][0]}</span>` : ''}<span>★ ${i.rating || '–'}</span>${i.size ? `<span>${fmtSize(i.size)}</span>` : ''}${i.folder ? `<span>📁 ${esc(i.folder)}</span>` : ''}
+        ${i.genres.slice(0, 3).map(g => `<span>${esc(g)}</span>`).join('')}</div>
+      ${i.kind === 'series' && items.some(x => x.parent === i.key) ? '<div class="tap-hint">Tap for seasons</div>' : ''}
+      <p>${esc(i.overview)}</p></div></div>`;
+}
+
+let busy = false, loadingSince = 0;  // loadingSince: library request running (ms timestamp)
+const loadingHtml = () => `<div class="loading"><span class="spin big"></span><b>Preparing your library…</b>
+  <span class="muted">Reading Radarr, Sonarr and media servers — ${Math.floor((Date.now() - loadingSince) / 1000)} s</span>
+  <span class="muted" style="font-size:11px;">Large libraries can take a while; this page stays usable.</span></div>`;  // a swipe delete is running: the deck stays put until it's done
+
+function renderDeck() {
+  if (busy) return;
+  const list = filtered(true), deck = $('deck');
+  if (loadingSince) { $('deck-count').textContent = ''; deck.innerHTML = loadingHtml(); return; }
+  $('deck-count').textContent = `${list.length} left to review`;
+  if (!list.length) { deck.innerHTML = `<div class="deck-empty">${items.length ? 'Nothing left to review with these filters 🎉' : 'No items'}</div>`; return; }
+  deck.innerHTML = list.slice(0, 2).reverse().map(card).join('');
+  list.slice(2, 6).forEach(i => { if (i.poster) new Image().src = i.poster; });  // warm the cache: next cards appear instantly
+  drag(deck.lastElementChild, list[0]);
+}
+
+function drag(el, item) {
+  let x0 = null, dx = 0;
+  el.onpointerdown = e => { if (busy) return; x0 = e.clientX; dx = 0; el.setPointerCapture(e.pointerId); el.style.transition = 'none'; };
+  el.onpointermove = e => {
+    if (x0 === null) return;
+    dx = e.clientX - x0;
+    el.style.transform = `translateX(${dx}px) rotate(${dx / 20}deg)`;
+    el.dataset.dir = dx > 40 ? 'keep' : dx < -40 ? 'delete' : '';
+  };
+  el.onpointerup = el.onpointercancel = e => {
+    if (x0 === null) return;
+    x0 = null; el.style.transition = '';
+    if (Math.abs(dx) > 100) return fly(el, item, dx > 0 ? 'keep' : 'delete');
+    el.style.transform = ''; el.dataset.dir = '';
+    // a tap (not a scroll, which ends in pointercancel) on a show with seasons on disk → pick seasons
+    if (e.type === 'pointerup' && Math.abs(dx) < 6 && items.some(i => i.parent === item.key)) openSeasons(el, item);
+  };
+}
+
+function fly(el, item, d) {
+  if (busy) return;
+  if (d === 'delete') {  // spring back, then delete for real with live status on the card
+    el.style.transform = ''; el.dataset.dir = '';
+    return askDelete([item], countdown => swipeDelete(el, item, countdown));
+  }
+  el.dataset.dir = d;
+  stats.kept++; saveStats();
+  el.style.transform = `translateX(${d === 'keep' ? '' : '-'}120vw) rotate(${d === 'keep' ? 30 : -30}deg)`;
+  setTimeout(() => decide([item], d), 200);
+}
+
+const DELETE_DELAY = 3000;  // ms to change your mind after a swipe left
+let cancelDelete = null;   // set while that countdown runs (Cancel button, Esc)
+
+async function countdown(box) {
+  box.innerHTML = `<h4>Deleting in <span class="cd-n">3</span>…</h4><div class="cd-bar"></div>
+    <button class="btn btn-ghost cd-cancel">✕ Cancel</button>`;
+  let cancelled = false;
+  cancelDelete = () => { cancelled = true; };
+  box.querySelector('.cd-cancel').onclick = e => { e.stopPropagation(); cancelDelete(); };
+  for (let t = 0; t < DELETE_DELAY && !cancelled; t += 100) {
+    box.querySelector('.cd-n').textContent = Math.ceil((DELETE_DELAY - t) / 1000);
+    await new Promise(r => setTimeout(r, 100));
+  }
+  cancelDelete = null;
+  return !cancelled;
+}
+
+const seasonLabel = sn => `${sn.title.split(' — ')[1]} (${sn.files} files, ${fmtSize(sn.size)})`;
+
+function openSeasons(el, item) {
+  busy = true;  // deck frozen while picking
+  const box = document.createElement('div');
+  box.className = 'del-box';
+  box.innerHTML = `<h4>${esc(item.title)}: seasons to delete</h4>`
+    + items.filter(i => i.parent === item.key).map(sn => `<label class="season-pick"><input type="checkbox" value="${esc(sn.key)}">
+        <span>${esc(seasonLabel(sn))}</span>${sn.decision === 'keep' ? ' <span class="badge badge-green">kept</span>' : ''}</label>`).join('')
+    + `<div class="pick-btns"><button class="btn btn-danger sp-go">🗑 Delete selected</button><button class="btn btn-ghost sp-close">Close</button></div>
+       <div style="font-size:11px;color:#aaa;">Files deleted, season unmonitored; the show stays in Sonarr.</div>`;
+  el.appendChild(box);
+  box.querySelector('.sp-close').onclick = () => { box.remove(); busy = false; };
+  box.querySelector('.sp-go').onclick = () => {
+    const keys = [...box.querySelectorAll('input:checked')].map(i => i.value);
+    if (!keys.length) return;
+    box.remove();
+    swipeDelete(el, item, !opts.confirm && opts.countdown, keys);  // one show = one action, like a swipe
+  };
+}
+
+async function swipeDelete(el, item, withCountdown, seasonKeys = null) {
+  busy = true;
+  const box = document.createElement('div');
+  box.className = 'del-box';
+  el.appendChild(box);
+  if (withCountdown && !(await countdown(box))) {  // cancelled: card stays, nothing happened
+    box.remove(); busy = false; render(); return;
+  }
+  box.innerHTML = `<h4>${seasonKeys ? 'Deleting seasons of' : opts.mode === 'remove' ? 'Removing' : 'Deleting'} ${esc(item.title)}</h4>`;
+  const step = text => {
+    const d = document.createElement('div');
+    d.innerHTML = `<span class="spin"></span><span>${esc(text)}</span>`;
+    box.appendChild(d);
+    return res => { d.firstChild.outerHTML = res === true ? '<b class="ok">✓</b>' : '<b class="bad">✗</b>';
+                    if (res !== true) d.insertAdjacentHTML('beforeend', `<div class="err">${esc(res)}</div>`); return res; };
+  };
+  const del = async key => {
+    const r = await post('/api/review/delete', {keys: [key], mode: opts.mode, exclude: opts.mode === 'remove' && opts.exclude});
+    if (r.deleted && r.deleted.length) { dropDeleted(r.deleted); return true; }
+    return ((r.failed || [])[0] || {}).error || r.error || 'failed';
+  };
+  const app = item.kind === 'movie' ? 'Radarr' : 'Sonarr', seasons = items.filter(i => i.parent === item.key);
+  const label = seasonLabel;
+  let res;
+  if (seasonKeys) {
+    res = true;
+    for (const sn of seasons.filter(x => seasonKeys.includes(x.key)))
+      if ((res = step(`${label(sn)}: unmonitor + delete`)(await del(sn.key))) !== true) break;
+  } else if (item.noarr) {
+    res = step(`Not in ${app}: delete on ${item.instance} (files too)`)(await del(item.key));
+  } else if (opts.mode === 'remove') {
+    res = step(`Remove from ${app} + delete files (${fmtSize(item.size)})`)(await del(item.key));
+    if (res === true) seasons.forEach(sn => step(label(sn) + ' deleted')(true));
+  } else if (item.kind === 'series') {
+    res = true;
+    for (const sn of seasons) if ((res = step(`${label(sn)}: unmonitor + delete`)(await del(sn.key))) !== true) break;
+    if (res === true) res = step('Show unmonitored in Sonarr')(await del(item.key));
+  } else {
+    res = step(`Unmonitor in Radarr + delete file (${fmtSize(item.size)})`)(await del(item.key));
+  }
+  if (seasonKeys && items.includes(item)) {  // seasons gone, show still has others on disk: stays on screen
+    box.insertAdjacentHTML('beforeend', res === true ? '<h4 class="ok" style="margin-top:8px;">Done</h4>' : '');
+    await new Promise(r => setTimeout(r, res === true ? 1200 : 2500));
+  } else if (res === true) {
+    toast(`${item.title}: ${item.noarr ? 'deleted on ' + item.instance : opts.mode === 'remove' ? 'removed from ' + app : 'files deleted, unmonitored'}`);
+    box.insertAdjacentHTML('beforeend', '<h4 class="ok" style="margin-top:8px;">Done</h4>');
+    await new Promise(r => setTimeout(r, 900));
+    el.classList.add('gone');
+    await new Promise(r => setTimeout(r, 400));
+  } else {
+    box.insertAdjacentHTML('beforeend', '<div style="margin-top:8px;">Kept in the "marked for deletion" list to retry.</div>');
+    toast(`${item.title}: delete failed — ${res}. It's in the "marked for deletion" list.`, 'error');
+    await new Promise(r => setTimeout(r, 2500));
+    if (items.includes(item)) await decide([item], 'delete');
+  }
+  busy = false;
+  render();
+}
+
+function hint() {
+  $('swipe-hint').textContent = opts.countdown ? 'Swipe left to delete (3 s to cancel), right to keep. Arrow keys work too, Esc cancels.'
+    : 'Swipe left deletes immediately, right keeps. Arrow keys work too.';
+}
+
+function closeIntro() { localStorage.setItem('erasarr-swipe-intro', '1'); $('intro-modal').classList.add('hidden'); }
+
+function swipeBtn(d) {
+  const top = $('deck').lastElementChild, item = filtered(true)[0];
+  if (item && top.classList.contains('swipe-card')) fly(top, item, d);
+}
+
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('opts').classList.contains('hidden')) return closeOpts();
+  if (view !== 'swipe' || e.target.matches('input, select, textarea') || document.querySelector('.modal-overlay:not(.hidden)')) return;
+  if (e.key === 'ArrowLeft') swipeBtn('delete');
+  else if (e.key === 'ArrowRight') swipeBtn('keep');
+  else if (e.key === 'Escape' && cancelDelete) cancelDelete();
+});
+
+/* ── Decisions + delete ── */
+async function decide(list, d) {
+  const prev = list.map(i => i.decision);
+  list.forEach(i => i.decision = d);
+  render();
+  const r = await post('/api/decisions', {decision: d, items: list.map(i => ({key: i.key, title: i.title}))});
+  if (!r.ok) { list.forEach((i, n) => i.decision = prev[n]); render(); toast('Saving failed: ' + (r.error || 'session expired? Reload the page'), 'error'); }
+}
+
+function selItems() { return items.filter(i => selected.has(i.key)); }
+function bulk(d) { const l = selItems(); if (l.length) { selected.clear(); decide(l, d); } }
+
+// delete options, per browser. Several items: always confirmed. One item (also a swipe left): only with opts.confirm
+const opts = JSON.parse(localStorage.getItem('erasarr-delete-opts') || '{"mode": "unmonitor", "exclude": false, "confirm": false}');
+function saveOpts() {
+  opts.mode = $('mode-remove').checked ? 'remove' : 'unmonitor';
+  opts.exclude = $('del-exclude').checked; opts.confirm = $('opt-confirm').checked; opts.countdown = $('opt-countdown').checked;
+  hint();
+  showOpts();
+  localStorage.setItem('erasarr-delete-opts', JSON.stringify(opts));
+}
+opts.countdown ??= true;  // older saved options had no such key: countdown on
+$('mode-' + opts.mode).checked = true; $('del-exclude').checked = opts.exclude; $('opt-confirm').checked = opts.confirm;
+$('opt-countdown').checked = opts.countdown;
+// the exclusion only exists for "remove"; the Options button's tooltip names the current mode
+function showOpts() {
+  $('exclude-row').hidden = opts.mode !== 'remove';
+  $('opts-btn').title = 'Delete options — now: ' + (opts.mode === 'remove' ? 'remove from Radarr/Sonarr' + (opts.exclude ? ' + import list exclusion' : '') : 'delete files + unmonitor');
+}
+function closeOpts() { $('opts').classList.add('hidden'); }
+showOpts();
+
+let confirmed = doDelete;
+function askDelete(list, run = doDelete) {
+  if (!list.length) return;
+  pending = list; confirmed = run;
+  if (list.length === 1 && !opts.confirm) return run(opts.countdown);  // not asked → swipe shows the countdown (if on)
+  $('del-text').textContent = `${list.length} item(s), ${fmtSize(sum(list))}, will have their files deleted from disk. This cannot be undone.`;
+  $('del-names').innerHTML = list.slice(0, 10).map(i => `<li>${esc(i.title)} <span class="muted">${esc(i.year)}</span></li>`).join('')
+    + (list.length > 10 ? `<li class="muted">…and ${list.length - 10} more</li>` : '');
+  $('del-how').textContent = opts.mode === 'remove' ? 'Mode: remove from Radarr/Sonarr' + (opts.exclude ? ' + import list exclusion' : '')
+    + ' (seasons: files + unmonitor) — change under ⚙ Options' : 'Mode: delete files + unmonitor, entries stay in Radarr/Sonarr — change under ⚙ Options';
+  $('del-go').disabled = false;
+  $('del-modal').classList.remove('hidden');
+}
+
+// this cleanup session (until "Done"): what was deleted, from which folder, and how many kept; survives a reload
+const stats = JSON.parse(sessionStorage.getItem('erasarr-review-stats') || '{"deleted": [], "kept": 0}');
+const saveStats = () => { sessionStorage.setItem('erasarr-review-stats', JSON.stringify(stats));
+  const f = sum(stats.deleted); $('freed').textContent = stats.deleted.length ? `${fmtSize(f)} freed` : ''; };
+function showStats() {
+  const byFolder = {};
+  stats.deleted.forEach(d => { const f = byFolder[d.folder || '(unknown)'] ||= {n: 0, size: 0}; f.n++; f.size += d.size; });
+  $('st-freed').textContent = fmtSize(sum(stats.deleted));
+  $('st-deleted').textContent = stats.deleted.length;
+  $('st-kept').textContent = stats.kept;
+  $('st-folders').innerHTML = Object.entries(byFolder).sort((a, b) => b[1].size - a[1].size)
+    .map(([f, v]) => `<tr><td>${esc(f)}</td><td>${v.n}</td><td>${fmtSize(v.size)}</td></tr>`).join('')
+    || '<tr><td colspan="3" class="muted">Nothing deleted yet</td></tr>';
+  $('stats-modal').classList.remove('hidden');
+}
+function resetStats() { stats.deleted = []; stats.kept = 0; saveStats(); $('stats-modal').classList.add('hidden'); }
+
+const titleOf = key => (items.find(i => i.key === key) || {}).title || key;
+
+function dropDeleted(keys) {
+  const gone = new Set(keys);
+  const removed = items.filter(i => gone.has(i.key));
+  removed.forEach(i => stats.deleted.push({title: i.title, size: i.size, folder: i.folder || items.find(p => p.key === i.parent)?.folder || ''}));
+  saveStats();
+  // a deleted season shrinks its show; a show with nothing left on disk drops out (like the library does)
+  items.filter(i => gone.has(i.key) && i.parent).forEach(i => { const p = items.find(x => x.key === i.parent); if (p) p.size -= i.size; });
+  items = items.filter(i => !gone.has(i.key) && !gone.has(i.parent) && i.size > 0);
+  gone.forEach(k => selected.delete(k));
+  return sum(removed);  // bytes freed
+}
+
+async function doDelete() {
+  $('del-go').disabled = true;
+  $('status').textContent = `Deleting ${pending.length} item(s)…`;
+  const r = await post('/api/review/delete', {keys: pending.map(i => i.key), mode: opts.mode, exclude: opts.mode === 'remove' && opts.exclude});
+  $('status').textContent = r.deleted ? `Deleted ${r.deleted.length} item(s)` : '';
+  const failedTitles = (r.failed || []).map(f => `${titleOf(f.key)}: ${f.error}`);  // before the list changes
+  const freed = dropDeleted(r.deleted || []);
+  render();
+  const n = (r.deleted || []).length;
+  if (n) toast(`Deleted ${n} item${n > 1 ? 's' : ''} — ${fmtSize(freed)} freed`);
+  if (!r.ok) toast('Some deletions failed:\n' + (failedTitles.join('\n') || r.error), 'error');
+}
+
+/* ── List ── */
+function renderList() {
+  if (loadingSince) { $('rows').innerHTML = loadingHtml(); $('list-count').textContent = ''; return; }
+  const list = filtered(false);
+  $('list-count').textContent = `${list.length} items · ${fmtSize(sum(list))}`;
+  const pages = Math.max(1, Math.ceil(list.length / perPage));
+  page = Math.min(page, pages - 1);  // after deleting from the last page
+  const shown = list.slice(page * perPage, (page + 1) * perPage);
+  $('rows').innerHTML = (view === 'list'
+    ? shown.map(i => row(i) + (expanded.has(i.key) ? items.filter(s => s.parent === i.key).map(row).join('') : '')).join('')
+    : list.length ? `<div class="tiles">${shown.map(tile).join('')}</div>` : '')
+    || '<div class="muted" style="padding:30px;text-align:center;">Nothing matches these filters</div>';
+  const go = (p, label, title, off) => `<button class="btn btn-ghost btn-sm" title="${title}" ${off ? 'disabled' : `onclick="page = ${p}; renderList(); $('list-view').scrollIntoView()"`}>${label}</button>`;
+  $('pager').innerHTML = `${go(0, '⏮', 'First page', page === 0)}${go(page - 1, '‹', 'Previous page', page === 0)}
+    <span>Page ${page + 1} of ${pages}</span>${go(page + 1, '›', 'Next page', page >= pages - 1)}${go(pages - 1, '⏭', 'Last page', page >= pages - 1)}
+    <select class="form-select" aria-label="Items per page" onchange="perPage = +this.value; page = 0; render()">
+      ${[50, 100, 250, 500].map(n => `<option value="${n}" ${n === perPage ? 'selected' : ''}>${n} per page</option>`).join('')}</select>`;
+  $('all').checked = list.length > 0 && list.every(i => selected.has(i.key));
+  updateBulk();
+}
+
+function toggleSeasons(e, key) { e.preventDefault(); expanded.has(key) ? expanded.delete(key) : expanded.add(key); renderList(); }
+
+function row(i) {
+  const nSeasons = i.kind === 'series' ? items.filter(s => s.parent === i.key).length : 0;
+  return `<label class="row ${i.kind === 'season' && expanded.has(i.parent) ? 'season' : ''} ${selected.has(i.key) ? 'sel' : ''} d-${i.decision}">
+      <input type="checkbox" data-key="${esc(i.key)}" ${selected.has(i.key) ? 'checked' : ''}>
+      ${i.poster ? `<img loading="lazy" src="${esc(i.poster)}" alt="">` : '<div class="noimg"></div>'}
+      <div class="t"><b>${esc(i.title)}</b> <span class="muted">${esc(i.year)}</span>
+        ${nSeasons ? `<button class="exp" onclick="toggleSeasons(event, '${esc(i.key)}')">${expanded.has(i.key) ? '▾' : '▸'} ${nSeasons} season${nSeasons > 1 ? 's' : ''}</button>` : ''}
+        ${statusBadge(i)}${i.noarr ? ` <span class="badge badge-warn">${noArr(i)}</span>` : ''}
+        <div class="sub muted">${i.kind === 'season' ? i.files + ' episode files' : esc([i.folder, i.genres.join(', ')].filter(Boolean).join(' · '))}</div></div>
+      <span class="c-kind">${KIND[i.kind]}</span><span class="c-rating">★ ${i.rating || '–'}</span>
+      <span>${i.size ? fmtSize(i.size) : '–'}</span>
+      <span class="c-dec">${i.decision === 'delete' ? '<span class="badge badge-red">Delete</span>' : i.decision === 'keep' ? '<span class="badge badge-green">Keep</span>' : ''}</span>
+    </label>`;
+}
+
+// poster tile; a season (listed on its own under Marked/Kept) shows its show's poster
+function tile(i) {
+  const poster = i.poster || items.find(p => p.key === i.parent)?.poster;
+  return `<label class="tile ${selected.has(i.key) ? 'sel' : ''} d-${i.decision}" title="${esc(i.title)}">
+      <input type="checkbox" data-key="${esc(i.key)}" ${selected.has(i.key) ? 'checked' : ''}>
+      ${poster ? `<img loading="lazy" src="${esc(poster)}" alt="">` : '<div class="noimg"></div>'}
+      <span class="tdec">${i.decision === 'delete' ? '<span class="badge badge-red">Delete</span>' : i.decision === 'keep' ? '<span class="badge badge-green">Keep</span>' : ''}</span>
+      <div class="tt"><b>${esc(i.title)}</b><span class="muted">${esc([i.year, i.size ? fmtSize(i.size) : ''].filter(Boolean).join(' · '))}</span>
+        <div class="more">★ ${i.rating || '–'} ${statusBadge(i)}${i.noarr ? ` <span class="badge badge-warn">${noArr(i)}</span>` : ''}</div></div>
+    </label>`;
+}
+
+function updateBulk() { const l = selItems(); $('sel-n').textContent = l.length ? `${l.length} selected · ${fmtSize(sum(l))}` : 'Select items'; }
+
+$('rows').onchange = e => {
+  const k = e.target.dataset.key;
+  e.target.checked ? selected.add(k) : selected.delete(k);
+  e.target.closest('.row, .tile').classList.toggle('sel', e.target.checked);
+  updateBulk();
+};
+$('all').onchange = e => { filtered(false).forEach(i => e.target.checked ? selected.add(i.key) : selected.delete(i.key)); renderList(); };
+
+async function load() {
+  $('status').textContent = '';
+  loadingSince = Date.now();
+  render();
+  const tick = setInterval(() => loadingSince && render(), 1000);
+  try {
+    const d = await (await fetch('/api/library')).json();
+    loadingSince = 0; clearInterval(tick);
+    items = d.items.flatMap(i => [i, ...(i.seasons || []).map(s => ({...s, kind: 'season', parent: i.key,
+      title: `${i.title} — ${s.n ? 'Season ' + s.n : 'Specials'}`, year: '', genres: i.genres, rating: i.rating,
+      poster: '', overview: '', added: i.added}))]);
+    const genres = [...new Set(items.flatMap(i => i.genres))].sort();
+    const folders = [...new Set(items.map(i => i.folder).filter(Boolean))].sort();
+    [['genre', genres], ['xgenre', genres], ['folder', folders]].forEach(([id, opts]) => {
+      const sel = $(id), keep = sel.value || saved[id] || '';
+      sel.length = 1;
+      opts.forEach(g => sel.add(new Option(g, g)));
+      sel.value = opts.includes(keep) ? keep : '';
+    });
+    $('status').innerHTML = !d.sources
+      ? '⚠ No library connected yet. Add and enable Radarr/Sonarr under <a href="/arr">Arr Apps</a>, or Jellyfin/Emby under <a href="/servers">Media Servers</a>, then come back.'
+      : d.errors.length ? '⚠ Could not read: ' + esc(d.errors.join(' · '))
+      : items.length ? '' : 'Connected, but no movies or shows with files on disk were found.';
+    if (d.items.length) toast(`Library ready: ${d.items.filter(i => i.kind !== 'season').length} movies and shows`, 'info');
+  } catch (e) { $('status').textContent = '⚠ Could not load the library: ' + e.message; }
+  loadingSince = 0; clearInterval(tick);
+  render();
+}
+
+saveStats();
+hint();
+FIELDS.forEach(f => { if (saved[f] !== undefined && !['genre', 'xgenre', 'folder'].includes(f)) $(f).value = saved[f]; });
+load();
+</script>
+{% endblock %}

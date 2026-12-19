@@ -1,0 +1,22 @@
+# Try v2 with a sample library (fake Radarr/Sonarr, nothing real is touched):
+#   docker compose -f docker-compose.demo.yml up --build -d
+#   ssh -L 5055:127.0.0.1:5055 <docker host>   → http://localhost:5055
+#   Register, then Arr Apps: Radarr http://demo-arr:7878, Sonarr http://demo-arr:8989; Media Servers: Jellyfin
+#   http://demo-arr:8096, Emby http://demo-arr:8097 — any API key. Library Review, or Dashboard → Dry Run (watch history)
+#   docker compose -f docker-compose.demo.yml down     (data is not kept)
+services:
+  erasarr:
+    build: .
+    image: erasarr:2.0-dev
+    ports: ["127.0.0.1:5055:5000"]   # localhost only: reach it through the SSH tunnel
+    environment:
+      SECRET_KEY: demo-only-not-secret
+  demo-arr:
+    image: erasarr:2.0-dev           # same image, it has python
+    pull_policy: never               # built locally by the erasarr service, nothing to pull
+    command: python /demo/demo_arr.py
+    volumes: ["./tests/demo_arr.py:/demo/demo_arr.py:ro"]
+    environment:                     # extra generated titles, to see pages; try 5000 for a big library
+      DEMO_EXTRA_MOVIES: ${DEMO_EXTRA_MOVIES:-600}
+      DEMO_EXTRA_SHOWS: ${DEMO_EXTRA_SHOWS:-60}
+    healthcheck: {disable: true}

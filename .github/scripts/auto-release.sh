@@ -5,6 +5,13 @@
 # workflow. Otherwise (docs, actions, ...): nothing.
 set -eu
 
+# APP_VERSION already changed in this push (a feature release prepared by hand, e.g. 2.0.0): that release is tagged by
+# hand too. Without this, its requirement changes would be released again here as x.y.z+1 "after a Renovate update".
+if [ "$(git show HEAD~1:app/app.py | sed -n 's/^APP_VERSION = "\(.*\)".*/\1/p')" != "$(sed -n 's/^APP_VERSION = "\(.*\)".*/\1/p' app/app.py)" ]; then
+  echo "APP_VERSION changed by hand: no automatic release"
+  exit 0
+fi
+
 changes=""
 add() { changes="$changes- $1
 "; }

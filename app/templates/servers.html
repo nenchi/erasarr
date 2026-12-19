@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Media Servers — Erasarr{% endblock %}
 {% block page_title %}Media Servers{% endblock %}
 {% block page_sub %}Connect Emby and Jellyfin instances{% endblock %}
@@ -7,7 +8,7 @@
 <!-- Connected Servers -->
 <div class="card">
   <div class="card-title" style="display:flex;align-items:center;justify-content:space-between">
-    <span>◉ Connected Servers</span>
+    <span style="display:flex;align-items:center;gap:8px;">{{ icon('servers') }} Connected Servers</span>
     <button class="btn btn-primary btn-sm" onclick="openAddServer()">⊕ Add Media Server</button>
   </div>
   {% if cfg.media_servers %}
@@ -18,7 +19,7 @@
     <tbody>
       {% for server in cfg.media_servers %}
       <tr id="srow-{{ server.id }}">
-        <td style="font-weight:500">{{ server.name }}</td>
+        <td style="font-weight:500"><img class="app-icon" src="{{ url_for('static', filename='icons/' ~ (server.type if server.type in ('jellyfin', 'emby') else 'jellyfin') ~ '.svg') }}" alt=""> {{ server.name }}</td>
         <td><span class="badge badge-blue">{{ server.type.upper() }}</span></td>
         <td class="col-hide-mobile" style="font-family:var(--mono);font-size:11px;color:var(--muted)">{{ server.address }}</td>
         <td class="actions">
@@ -51,7 +52,7 @@
     {% for server in cfg.media_servers %}
     <div class="mobile-card">
       <div class="mobile-card-main">
-        <span class="mobile-card-name">{{ server.name }}</span>
+        <img class="app-icon" src="{{ url_for('static', filename='icons/' ~ (server.type if server.type in ('jellyfin', 'emby') else 'jellyfin') ~ '.svg') }}" alt=""><span class="mobile-card-name">{{ server.name }}</span>
         <span class="badge badge-blue" style="font-size:10px;">{{ server.type.upper() }}</span>
         <span class="dot {% if server.enabled %}dot-green{% else %}dot-gray{% endif %}"></span>
       </div>
@@ -93,10 +94,11 @@
       </div>
       <div class="form-group">
         <label class="form-label">Type</label>
-        <select class="form-select" id="add-server-type">
+        <div style="display:flex;gap:10px;align-items:center;"><img class="app-icon lg" id="add-server-type-icon" src="{{ url_for('static', filename='icons/jellyfin.svg') }}" alt="">
+        <select class="form-select" id="add-server-type" onchange="typeIcon(this)">
           <option value="jellyfin">Jellyfin</option>
           <option value="emby">Emby</option>
-        </select>
+        </select></div>
       </div>
     </div>
     <div class="form-row">
@@ -141,10 +143,11 @@
       </div>
       <div class="form-group">
         <label class="form-label">Type</label>
-        <select class="form-select" id="edit-server-type">
+        <div style="display:flex;gap:10px;align-items:center;"><img class="app-icon lg" id="edit-server-type-icon" src="{{ url_for('static', filename='icons/jellyfin.svg') }}" alt="">
+        <select class="form-select" id="edit-server-type" onchange="typeIcon(this)">
           <option value="jellyfin">Jellyfin</option>
           <option value="emby">Emby</option>
-        </select>
+        </select></div>
       </div>
     </div>
     <div class="form-row">
@@ -175,10 +178,11 @@
 </div>
 
 <script>
+function typeIcon(sel) { document.getElementById(sel.id + '-icon').src = '/static/icons/' + sel.value + '.svg'; }
 // ── Add Server Modal ──
 function openAddServer() {
   document.getElementById('add-server-name').value = '';
-  document.getElementById('add-server-type').value = 'jellyfin';
+  document.getElementById('add-server-type').value = 'jellyfin'; typeIcon(document.getElementById('add-server-type'));
   document.getElementById('add-server-address').value = '';
   document.getElementById('add-server-apikey').value = '';
   document.getElementById('add-test-result').textContent = '';
@@ -293,7 +297,7 @@ async function saveAddServer() {
 function openEditServer(id, name, type, address, apiKey) {
   document.getElementById('edit-server-id').value = id;
   document.getElementById('edit-server-name').value = name;
-  document.getElementById('edit-server-type').value = type;
+  document.getElementById('edit-server-type').value = type; typeIcon(document.getElementById('edit-server-type'));
   document.getElementById('edit-server-address').value = address;
   document.getElementById('edit-server-apikey').value = apiKey;
   document.getElementById('edit-test-result').textContent = '';
