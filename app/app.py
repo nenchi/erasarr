@@ -1102,11 +1102,14 @@ def load_library(cfg: dict):
                 r = m.get("ratings") or {}
                 rating = (r.get("imdb") or r.get("tmdb") or {}).get("value") if kind == "movie" else r.get("value")
                 key = f"{kind}:{inst['id']}:{m['id']}"
+                seasons = [{"key": f"{key}:s{s['seasonNumber']}", "n": s["seasonNumber"], "size": st["sizeOnDisk"],
+                            "files": st.get("episodeFileCount", 0), "decision": decided.get(f"{key}:s{s['seasonNumber']}")}
+                           for s in m.get("seasons") or [] if (st := s.get("statistics") or {}).get("sizeOnDisk")]
                 items.append({
                     "key": key, "kind": kind, "title": m.get("title", ""), "year": m.get("year") or "",
                     "genres": m.get("genres") or [], "rating": round(rating or 0, 1), "size": size,
                     "poster": _poster(m.get("images")), "overview": (m.get("overview") or "")[:500],
-                    "added": m.get("added", ""), "instance": inst.get("name", ""), "decision": decided.get(key),
+                    "added": m.get("added", ""), "instance": inst.get("name", ""), "decision": decided.get(key), "seasons": seasons,
                 })
     return items, errors
 
@@ -1143,25 +1146,33 @@ def api_decisions():
 @app.route("/api/review/delete", methods=["POST"])
 @login_required
 def api_review_delete():
-    """Delete items (and their files) from Radarr/Sonarr. {keys: [...], exclude: bool}"""
+    """{keys: [...], mode: "unmonitor" | "remove", exclude: bool}
+    unmonitor: delete files, unmonitor, keep the entry (history) in Radarr/Sonarr — always used for seasons
+    remove:    remove from Radarr/Sonarr together with the files (exclude: add an import list exclusion)"""
     data = request.get_json(silent=True) or {}
-    cfg, exclude = load_config(), bool(data.get("exclude"))
+    cfg, exclude, remove = load_config(), bool(data.get("exclude")), data.get("mode") == "remove"
     deleted, failed = [], []
     for key in data.get("keys") or []:
         try:
-            kind, inst_id, item_id = str(key).split(":")
+            kind, inst_id, item_id, *season = str(key).split(":")  # series:<inst>:<id>:s<N> = one season
             cfg_key, client_cls, _ = ARR_KINDS[kind]
             inst = next(i for i in cfg.get(cfg_key, []) if i.get("id") == inst_id)
             client = client_cls(inst["address"], inst["api_key"])
-            (client.delete_movie if kind == "movie" else client.delete_series)(int(item_id), exclude)
+            if season:
+                client.unmonitor_and_delete_files(int(item_id), int(season[0].removeprefix("s")))
+            elif remove:
+                (client.delete_movie if kind == "movie" else client.delete_series)(int(item_id), exclude)
+            else:
+                client.unmonitor_and_delete_files(int(item_id))
         except Exception as e:
             logger.warning(f"Library review: delete {key} failed: {e}")
             failed.append({"key": key, "error": str(e) or type(e).__name__})
             continue
-        logger.info(f"Library review: deleted {key} (files too{', import exclusion added' if exclude else ''})")
+        how = "removed from arr" + (" + import exclusion" if exclude else "") if remove and not season else "files deleted, unmonitored"
+        logger.info(f"Library review: {key}: {how}")
         deleted.append(key)
     with get_db() as conn:
-        conn.executemany("DELETE FROM decisions WHERE key = ?", [(k,) for k in deleted])
+        conn.executemany("DELETE FROM decisions WHERE key = ? OR key LIKE ? || ':s%'", [(k, k) for k in deleted])
         conn.commit()
     return jsonify({"ok": not failed, "deleted": deleted, "failed": failed})
 

@@ -8,6 +8,7 @@
   <button class="btn btn-sm" id="v-swipe" onclick="setView('swipe')">⇆ Swipe</button>
   <button class="btn btn-sm" id="v-list" onclick="setView('list')">☰ List</button>
 </div>
+<button class="btn btn-ghost btn-sm" onclick="$('opts').hidden = !$('opts').hidden" title="Delete options">⚙ Options</button>
 <button class="btn btn-ghost btn-sm" onclick="load()" title="Reload from Radarr/Sonarr">⟳ Refresh</button>
 {% endblock %}
 {% block extra_head %}
@@ -58,6 +59,10 @@
 .row.sel { background: rgba(79,156,249,.1); }
 .row.d-delete { border-left-color: var(--danger); }
 .row.d-keep { border-left-color: var(--success); }
+.row.season { padding-left: 64px; grid-template-columns: 24px minmax(0,1fr) 70px 56px 80px 84px; }
+.row.season .noimg { display: none; }
+.exp { background: none; border: 1px solid var(--border); color: var(--muted); border-radius: 4px; font-size: 11px; padding: 1px 6px; margin-left: 6px; cursor: pointer; }
+.mode { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 .row img, .row .noimg { width: 40px; height: 60px; object-fit: cover; border-radius: 2px; background: var(--surface2); }
 .row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .sub { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -65,6 +70,7 @@
 @media (max-width: 768px) {
   .filters label { max-width: none; flex-basis: calc(50% - 5px); min-width: 0; }
   .row, .row-head { grid-template-columns: 24px 40px minmax(0,1fr) 70px; gap: 10px; padding: 6px 8px; }
+  .row.season { padding-left: 30px; grid-template-columns: 24px minmax(0,1fr) 70px; }
   .row .c-kind, .row .c-rating, .row .c-dec, .row-head .c-kind, .row-head .c-rating, .row-head .c-dec { display: none; }
 }
 </style>
@@ -91,11 +97,29 @@
   <label class="list-only">Search <input class="form-input" id="q" type="search" oninput="selected.clear(); render()"></label>
 </div>
 
+<div class="card" id="opts" hidden style="max-width:640px;">
+  <div class="card-title">Delete options</div>
+    <div class="radio-group mode" onchange="saveOpts()">
+      <label class="radio-item"><input type="radio" name="mode" id="mode-unmonitor" value="unmonitor" checked>
+        <span><div class="radio-label">Delete files + unmonitor</div>
+        <div class="radio-desc">Stays in Radarr/Sonarr with its history, unmonitored so nothing downloads again</div></span></label>
+      <label class="radio-item"><input type="radio" name="mode" id="mode-remove" value="remove">
+        <span><div class="radio-label">Remove from Radarr/Sonarr</div>
+        <div class="radio-desc">Removes the entry and its files. Seasons are always files + unmonitor.</div>
+        <label class="check-item" style="padding:8px 0 0;"><input type="checkbox" id="del-exclude">
+          <span class="check-item-sub">Add import list exclusion — lists won't add it back</span></label></span></label>
+    </div>
+  <div class="toggle-row" style="margin-top:8px;">
+    <div><div class="toggle-label">Also confirm single deletions</div><div class="toggle-desc">Deleting several items always asks first; this asks for one item too</div></div>
+    <label class="toggle-switch"><input type="checkbox" id="opt-confirm" onchange="saveOpts()"><span class="toggle-track"></span></label>
+  </div>
+</div>
+
 <div class="marked" id="marked" hidden>
   <span>🗑 <b id="marked-n"></b> marked for deletion · <span id="marked-size"></span></span>
   <span style="flex:1"></span>
   <button class="btn btn-ghost btn-sm" onclick="$('show').value='delete'; setView('list')">Review list</button>
-  <button class="btn btn-danger btn-sm" onclick="askDelete(items.filter(i => i.decision === 'delete'))">Delete all marked…</button>
+  <button class="btn btn-danger btn-sm" onclick="askDelete(dedupe(items.filter(i => i.decision === 'delete')))">🗑 Delete all marked</button>
 </div>
 
 <div id="swipe-view" class="deck-wrap" hidden>
@@ -120,7 +144,7 @@
     <button class="btn btn-ghost btn-sm" onclick="bulk('keep')">✓ Keep</button>
     <button class="btn btn-ghost btn-sm" onclick="bulk('delete')">✕ Mark delete</button>
     <button class="btn btn-ghost btn-sm" onclick="bulk(null)">↺ Forget</button>
-    <button class="btn btn-danger btn-sm" onclick="askDelete(selItems())">🗑 Delete now…</button>
+    <button class="btn btn-danger btn-sm" onclick="askDelete(dedupe(selItems()))">🗑 Delete now</button>
   </div>
 </div>
 
@@ -129,9 +153,7 @@
     <div class="modal-title" style="color:var(--danger)">Delete from disk</div>
     <p id="del-text"></p>
     <ul id="del-names" style="margin:12px 0 0 20px;font-size:13px;"></ul>
-    <label class="check-item" style="margin-top:14px;padding-left:0;"><input type="checkbox" id="del-exclude">
-      <span><span class="check-item-label">Add import list exclusion</span>
-      <div class="check-item-sub">Stops Radarr/Sonarr import lists from adding them back</div></span></label>
+    <p class="muted" id="del-how" style="margin-top:12px;font-size:12px;"></p>
     <div class="modal-footer">
       <button class="btn btn-danger" id="del-go" onclick="doDelete()">Delete</button>
       <button class="btn btn-ghost" onclick="$('del-modal').classList.add('hidden')">Cancel</button>
@@ -146,7 +168,9 @@ const fmtSize = n => { const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']; let i = 0;
 const sum = list => list.reduce((a, i) => a + i.size, 0);
 const FIELDS = ['kind', 'genre', 'xgenre', 'rating', 'maxrating', 'sort', 'show', 'q'];
 const saved = JSON.parse(localStorage.getItem('erasarr-review') || '{}');
-let items = [], selected = new Set(), undoStack = [], pending = [];
+let items = [], selected = new Set(), undoStack = [], pending = [], expanded = new Set();
+// a show and one of its seasons both picked: the show covers the season
+const dedupe = list => { const keys = new Set(list.map(i => i.key)); return list.filter(i => !keys.has(i.parent)); };
 let view = saved.view || (matchMedia('(max-width: 768px)').matches ? 'swipe' : 'list');
 
 async function post(url, body) {
@@ -164,7 +188,8 @@ function filtered(undecidedOnly) {
     added: (a, b) => a.added.localeCompare(b.added), year: (a, b) => (a.year || 9999) - (b.year || 9999),
     title: (a, b) => a.title.localeCompare(b.title),
   }[v.sort];
-  return items.filter(i => (!v.kind || i.kind === v.kind) && (!v.genre || i.genres.includes(v.genre))
+  const seasonsToo = show === 'delete' || show === 'keep';  // marked seasons are listed on their own there
+  return items.filter(i => (i.kind !== 'season' || seasonsToo) && (!v.kind || i.kind === v.kind || (i.kind === 'season' && v.kind === 'series')) || i.kind === v.kind) && (!v.genre || i.genres.includes(v.genre))
     && (!v.xgenre || !i.genres.includes(v.xgenre)) && i.rating >= +v.rating && i.rating <= +v.maxrating
     && (show === 'all' || (show === 'none' ? !i.decision : i.decision === show))
     && (undecidedOnly || !q || i.title.toLowerCase().includes(q))).sort(cmp);
@@ -178,7 +203,7 @@ function render() {
   $('v-swipe').classList.toggle('on', view === 'swipe'); $('v-list').classList.toggle('on', view === 'list');
   $('swipe-view').hidden = view !== 'swipe'; $('list-view').hidden = view !== 'list';
   document.querySelectorAll('.list-only').forEach(e => e.hidden = view !== 'list');
-  const marked = items.filter(i => i.decision === 'delete');
+  const marked = dedupe(items.filter(i => i.decision === 'delete'));
   $('marked').hidden = !marked.length;
   $('marked-n').textContent = marked.length; $('marked-size').textContent = fmtSize(sum(marked));
   view === 'swipe' ? renderDeck() : renderList();
@@ -252,21 +277,39 @@ async function decide(list, d) {
 function selItems() { return items.filter(i => selected.has(i.key)); }
 function bulk(d) { const l = selItems(); if (l.length) { selected.clear(); decide(l, d); } }
 
+// delete options, per browser. Several items: always confirmed. One item: only with opts.confirm (swipes only mark)
+const opts = JSON.parse(localStorage.getItem('erasarr-delete-opts') || '{"mode": "unmonitor", "exclude": false, "confirm": false}');
+function saveOpts() {
+  opts.mode = $('mode-remove').checked ? 'remove' : 'unmonitor';
+  opts.exclude = $('del-exclude').checked; opts.confirm = $('opt-confirm').checked;
+  $('del-exclude').disabled = opts.mode !== 'remove';
+  localStorage.setItem('erasarr-delete-opts', JSON.stringify(opts));
+}
+$('mode-' + opts.mode).checked = true; $('del-exclude').checked = opts.exclude; $('opt-confirm').checked = opts.confirm;
+$('del-exclude').disabled = opts.mode !== 'remove';
+
 function askDelete(list) {
   if (!list.length) return;
   pending = list;
+  if (list.length === 1 && !opts.confirm) return doDelete();
   $('del-text').textContent = `${list.length} item(s), ${fmtSize(sum(list))}, will be removed from Radarr/Sonarr and their files deleted from disk. This cannot be undone.`;
   $('del-names').innerHTML = list.slice(0, 10).map(i => `<li>${esc(i.title)} <span class="muted">${esc(i.year)}</span></li>`).join('')
     + (list.length > 10 ? `<li class="muted">…and ${list.length - 10} more</li>` : '');
+  $('del-how').textContent = opts.mode === 'remove' ? 'Mode: remove from Radarr/Sonarr' + (opts.exclude ? ' + import list exclusion' : '')
+    + ' (seasons: files + unmonitor) — change under ⚙ Options' : 'Mode: delete files + unmonitor, entries stay in Radarr/Sonarr — change under ⚙ Options';
   $('del-go').disabled = false;
   $('del-modal').classList.remove('hidden');
 }
 
 async function doDelete() {
   $('del-go').disabled = true;
-  const r = await post('/api/review/delete', {keys: pending.map(i => i.key), exclude: $('del-exclude').checked});
+  $('status').textContent = `Deleting ${pending.length} item(s)…`;
+  const r = await post('/api/review/delete', {keys: pending.map(i => i.key), mode: opts.mode, exclude: opts.mode === 'remove' && opts.exclude});
+  $('status').textContent = r.deleted ? `Deleted ${r.deleted.length} item(s)` : '';
   const gone = new Set(r.deleted || []);
-  items = items.filter(i => !gone.has(i.key));
+  // a deleted season shrinks its show; a show with nothing left on disk drops out (like the library does)
+  items.filter(i => gone.has(i.key) && i.parent).forEach(i => { const p = items.find(x => x.key === i.parent); if (p) p.size -= i.size; });
+  items = items.filter(i => !gone.has(i.key) && !gone.has(i.parent) && i.size > 0);
   gone.forEach(k => selected.delete(k));
   $('del-modal').classList.add('hidden');
   render();
@@ -277,16 +320,26 @@ async function doDelete() {
 function renderList() {
   const list = filtered(false);
   $('list-count').textContent = `${list.length} items · ${fmtSize(sum(list))}`;
-  $('rows').innerHTML = list.map(i => `<label class="row ${selected.has(i.key) ? 'sel' : ''} d-${i.decision}">
-      <input type="checkbox" data-key="${esc(i.key)}" ${selected.has(i.key) ? 'checked' : ''}>
-      ${i.poster ? `<img loading="lazy" src="${esc(i.poster)}" alt="">` : '<div class="noimg"></div>'}
-      <div class="t"><b>${esc(i.title)}</b> <span class="muted">${esc(i.year)}</span><div class="sub muted">${esc(i.genres.join(', '))}</div></div>
-      <span class="c-kind">${i.kind === 'movie' ? 'Movie' : 'Series'}</span><span class="c-rating">★ ${i.rating || '–'}</span>
-      <span>${fmtSize(i.size)}</span>
-      <span class="c-dec">${i.decision === 'delete' ? '<span class="badge badge-red">Delete</span>' : i.decision === 'keep' ? '<span class="badge badge-green">Keep</span>' : ''}</span>
-    </label>`).join('') || '<div class="muted" style="padding:30px;text-align:center;">Nothing matches these filters</div>';
+  $('rows').innerHTML = list.map(i => row(i) + (expanded.has(i.key) ? items.filter(s => s.parent === i.key).map(row).join('') : '')).join('')
+    || '<div class="muted" style="padding:30px;text-align:center;">Nothing matches these filters</div>';
   $('all').checked = list.length > 0 && list.every(i => selected.has(i.key));
   updateBulk();
+}
+
+function toggleSeasons(e, key) { e.preventDefault(); expanded.has(key) ? expanded.delete(key) : expanded.add(key); renderList(); }
+
+function row(i) {
+  const nSeasons = i.kind === 'series' ? items.filter(s => s.parent === i.key).length : 0;
+  return `<label class="row ${i.kind === 'season' && expanded.has(i.parent) ? 'season' : ''} ${selected.has(i.key) ? 'sel' : ''} d-${i.decision}">
+      <input type="checkbox" data-key="${esc(i.key)}" ${selected.has(i.key) ? 'checked' : ''}>
+      ${i.poster ? `<img loading="lazy" src="${esc(i.poster)}" alt="">` : '<div class="noimg"></div>'}
+      <div class="t"><b>${esc(i.title)}</b> <span class="muted">${esc(i.year)}</span>
+        ${nSeasons ? `<button class="exp" onclick="toggleSeasons(event, '${esc(i.key)}')">${expanded.has(i.key) ? '▾' : '▸'} ${nSeasons} season${nSeasons > 1 ? 's' : ''}</button>` : ''}
+        <div class="sub muted">${i.kind === 'season' ? i.files + ' episode files' : esc(i.genres.join(', '))}</div></div>
+      <span class="c-kind">${{movie: 'Movie', series: 'Series', season: 'Season'}[i.kind]}</span><span class="c-rating">★ ${i.rating || '–'}</span>
+      <span>${fmtSize(i.size)}</span>
+      <span class="c-dec">${i.decision === 'delete' ? '<span class="badge badge-red">Delete</span>' : i.decision === 'keep' ? '<span class="badge badge-green">Keep</span>' : ''}</span>
+    </label>`;
 }
 
 function updateBulk() { const l = selItems(); $('sel-n').textContent = l.length ? `${l.length} selected · ${fmtSize(sum(l))}` : 'Select items'; }
@@ -303,7 +356,9 @@ async function load() {
   $('status').textContent = 'Loading library from Radarr/Sonarr…';
   try {
     const d = await (await fetch('/api/library')).json();
-    items = d.items;
+    items = d.items.flatMap(i => [i, ...(i.seasons || []).map(s => ({...s, kind: 'season', parent: i.key,
+      title: `${i.title} — ${s.n ? 'Season ' + s.n : 'Specials'}`, year: '', genres: i.genres, rating: i.rating,
+      poster: '', overview: '', added: i.added}))]);
     const genres = [...new Set(items.flatMap(i => i.genres))].sort();
     ['genre', 'xgenre'].forEach(id => {
       const sel = $(id), keep = sel.value || saved[id] || '';

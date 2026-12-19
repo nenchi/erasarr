@@ -77,8 +77,9 @@ sonarr_series = {1: {"id": 1, "title": "Show A", "tvdbId": 100, "tags": [], "gen
                  7: {"id": 7, "title": "You", "tvdbId": 700, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]},
                  8: {"id": 8, "title": "Show H", "tvdbId": 800, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]},
                  9: {"id": 9, "title": "Show I", "tvdbId": 900, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]},
-                 10: {"id": 10, "title": "Show J", "tvdbId": 1000, "tags": [],
-                      "seasons": [{"seasonNumber": 1, "monitored": True}, {"seasonNumber": 2, "monitored": True}]}}
+                 10: {"id": 10, "title": "Show J", "tvdbId": 1000, "tags": [], "statistics": {"sizeOnDisk": 2_000_000_000},
+                      "seasons": [{"seasonNumber": 1, "monitored": True, "statistics": {"sizeOnDisk": 10**9, "episodeFileCount": 1}},
+                                  {"seasonNumber": 2, "monitored": True, "statistics": {"sizeOnDisk": 10**9, "episodeFileCount": 1}}]}}
 sonarr_episodes = {e["id"]: e for e in [episode(100 + n, 1, 1, n) for n in range(1, 6)] + [episode(201, 2, 1, 1), episode(301, 3, 1, 1)]
                    + [episode(400 + n, 4, 1, n) for n in range(1, 4)] + [episode(501, 5, 1, 1), episode(601, 6, 1, 1)]
                    + [episode(701, 7, 1, 1)] + [episode(800 + n, 8, 1, n) for n in range(1, 5)] + [episode(901, 9, 1, 1)]
@@ -169,6 +170,9 @@ class FakeRadarr(Fake):
             return self.reply(200, {"appName": "Radarr", "version": "5.0.0"})
         if self.route == "/api/v3/movie":
             return self.reply(200, list(radarr_movies.values()))
+        m = re.fullmatch(r"/api/v3/movie/(\d+)", self.route)
+        if m and int(m[1]) in radarr_movies:
+            return self.reply(200, radarr_movies[int(m[1])])
         if self.route == "/api/v3/tag":
             return self.reply(200, radarr_tags)
         self.reply(404, {"error": self.route})
@@ -209,7 +213,8 @@ class FakeSonarr(Fake):
         if self.route == "/api/v3/episode" and "seriesId" in q:
             return self.reply(200, [e for e in sonarr_episodes.values() if e["seriesId"] == int(q["seriesId"][0])])
         if self.route == "/api/v3/episodefile" and "seriesId" in q:
-            return self.reply(200, [{"id": e["episodeFileId"], "size": 1_000_000_000, "path": f"/tv/file{e['episodeFileId']}.mkv"}
+            return self.reply(200, [{"id": e["episodeFileId"], "seasonNumber": e["seasonNumber"], "size": 1_000_000_000,
+                                     "path": f"/tv/file{e['episodeFileId']}.mkv"}
                                     for e in sonarr_episodes.values() if e["seriesId"] == int(q["seriesId"][0])])
         m = re.fullmatch(r"/api/v3/(series|episode|episodefile)/(\d+)", self.route)
         if m and m[1] == "series" and int(m[2]) in sonarr_series:
@@ -232,6 +237,10 @@ class FakeSonarr(Fake):
     def do_PUT(self):
         body = self.body()
         writes.append(("sonarr", "PUT", self.route))
+        if self.route == "/api/v3/episode/monitor":
+            for eid in body["episodeIds"]:
+                sonarr_episodes[eid]["monitored"] = body["monitored"]
+            return self.reply(202, [])
         m = re.fullmatch(r"/api/v3/(series|episode)/(\d+)", self.route)
         store = sonarr_series if m and m[1] == "series" else sonarr_episodes
         if m and int(m[2]) in store:
@@ -457,12 +466,31 @@ def review():
     ok(lib["movie:r1:2"]["decision"] == "delete" and lib["movie:r1:1"]["decision"] == "keep" and lib["movie:r1:3"]["decision"] is None,
        "decisions remembered")
     ok(call("/api/decisions", json_body={"decision": "nuke", "items": []})[0] == 400, "unknown decision refused")
-    r = json.loads(call("/api/review/delete", json_body={"keys": ["movie:r1:2", "movie:zz:9"], "exclude": True})[1])
+    r = json.loads(call("/api/review/delete", json_body={"keys": ["movie:r1:2", "movie:zz:9"], "mode": "remove", "exclude": True})[1])
     ok(r["deleted"] == ["movie:r1:2"] and len(r["failed"]) == 1, "delete: one deleted, unknown instance reported as failed")
     ok(any(p.startswith("/api/v3/movie/2?") and "deleteFiles=true" in p and "addImportExclusion=true" in p for p in raw_deletes),
        "Radarr DELETE /movie/2 with deleteFiles + import exclusion")
     lib = {i["key"]: i for i in json.loads(call("/api/library")[1])["items"]}
     ok(lib["movie:r1:2"]["decision"] is None, "deleted item's decision forgotten")
+
+    n = len(writes)
+    radarr_movies[3]["monitored"] = True
+    r = json.loads(call("/api/review/delete", json_body={"keys": ["movie:r1:3"], "mode": "unmonitor"})[1])
+    ok(r["ok"] and not radarr_movies[3]["monitored"] and ("radarr", "DELETE", "/api/v3/moviefile/30") in writes[n:]
+       and not [w for w in writes[n:] if w[2].startswith("/api/v3/movie/") and w[1] == "DELETE"],
+       "delete mode 'unmonitor': movie file deleted + unmonitored, movie stays in Radarr")
+
+    ok([s["n"] for s in lib["series:n1:10"]["seasons"]] == [1, 2], "library: Show J lists its seasons on disk")
+    n = len(writes)
+    for e in (1001, 1002):
+        sonarr_episodes[e]["monitored"] = True
+    r = json.loads(call("/api/review/delete", json_body={"keys": ["series:n1:10:s2"], "mode": "remove"})[1])
+    seasons = {x["seasonNumber"]: x["monitored"] for x in sonarr_series[10]["seasons"]}
+    ok(r["ok"] and seasons == {1: True, 2: False} and sonarr_series[10].get("monitored", True)
+       and not sonarr_episodes[1002]["monitored"] and sonarr_episodes[1001]["monitored"]
+       and ("sonarr", "DELETE", "/api/v3/episodefile/10020") in writes[n:] and ("sonarr", "DELETE", "/api/v3/episodefile/10010") not in writes[n:]
+       and ("sonarr", "DELETE", "/api/v3/series/10") not in writes[n:],
+       "season delete (even with mode 'remove'): only S02 unmonitored + its file deleted, show stays")
 
 
 def cli():

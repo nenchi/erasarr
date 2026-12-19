@@ -302,6 +302,12 @@ class RadarrClient:
             "apikey": self.api_key, "deleteFiles": "true", "addImportExclusion": str(exclude).lower()})
         r.raise_for_status()
 
+    def unmonitor_and_delete_files(self, movie_id: int):
+        """Library Review 'keep history' mode: stays in Radarr, unmonitored (no new download), file deleted."""
+        movie = self._get(f"/movie/{movie_id}")
+        self.unmonitor_movie(movie)
+        self.delete_movie_file(movie)
+
     def delete_movie_file(self, movie: dict):
         if "movieFile" in movie:
             file_id = movie["movieFile"]["id"]
@@ -369,6 +375,23 @@ class SonarrClient:
         r = requests.delete(f"{self.address}/api/v3/series/{series_id}", timeout=60, params={
             "apikey": self.api_key, "deleteFiles": "true", "addImportListExclusion": str(exclude).lower()})
         r.raise_for_status()
+
+    def unmonitor_and_delete_files(self, series_id: int, season: int = None):
+        """Library Review 'keep history' mode for a show or one season: unmonitor first (so nothing gets searched),
+        then delete the episode files. The series stays in Sonarr with its history."""
+        series = self._get(f"/series/{series_id}")
+        if season is None:
+            series["monitored"] = False
+        for s in series.get("seasons", []):
+            if season is None or s["seasonNumber"] == season:
+                s["monitored"] = False
+        self._put(f"/series/{series_id}", series)
+        ep_ids = [e["id"] for e in self.get_episodes(series_id) if season is None or e["seasonNumber"] == season]
+        if ep_ids:
+            self._put("/episode/monitor", {"episodeIds": ep_ids, "monitored": False})
+        for f in self._get("/episodefile", f"seriesId={series_id}"):
+            if season is None or f.get("seasonNumber") == season:
+                self._delete(f"/episodefile/{f['id']}")
 
     def series_has_tag(self, series: dict, tag_id: int) -> bool:
         return tag_id in series.get("tags", [])
