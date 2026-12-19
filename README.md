@@ -207,6 +207,9 @@ pip install -r app/requirements.txt
 CLI="python app/cli.py --data /tmp/erasarr-test" python3 tests/smoke_test.py http://127.0.0.1:5000
 ```
 
+Browser-side logic (Library Review page, config export encryption) is checked with Node, no packages:
+`node tests/ui_check.js`.
+
 CI (`.github/workflows/docker-publish.yml`) builds the image and runs that test against the container on every pull
 request and push, on `ubuntu-latest` and `ubuntu-26.04`. Only when it passes does it publish `ghcr.io/nenchi/erasarr`: `latest` on pushes to main,
 `x.y.z` + `latest` on a `vx.y.z` tag.
@@ -218,7 +221,7 @@ for each update and the test runs on it. **Minor and patch updates of the pip pa
 **Python minor** version (3.14 → 3.15) stay a PR to merge by hand.
 
 **Manual release:** bump `APP_VERSION` in `app/app.py`, commit, tag `vX.Y.Z` (CI checks that the tag matches) and
-push the tag.
+push the tag. A push that changes `APP_VERSION` itself makes no automatic release, even if requirements changed too.
 
 ---
 

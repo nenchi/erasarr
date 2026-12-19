@@ -151,6 +151,10 @@
           <span class="check-item-sub">Add import list exclusion — lists won't add it back</span></label></span></label>
     </div>
   <div class="toggle-row" style="margin-top:8px;">
+    <div><div class="toggle-label">Countdown before deleting</div><div class="toggle-desc">Swipe left (or picked seasons): 3 seconds to cancel before anything is deleted. Off = deletes immediately</div></div>
+    <label class="toggle-switch"><input type="checkbox" id="opt-countdown" onchange="saveOpts()"><span class="toggle-track"></span></label>
+  </div>
+  <div class="toggle-row">
     <div><div class="toggle-label">Also confirm single deletions</div><div class="toggle-desc">Deleting several items always asks first; this asks for one item too</div></div>
     <label class="toggle-switch"><input type="checkbox" id="opt-confirm" onchange="saveOpts()"><span class="toggle-track"></span></label>
   </div>
@@ -171,7 +175,7 @@
     <button class="round del" onclick="swipeBtn('delete')" title="Delete (←)" aria-label="Delete">✕</button>
     <button class="round keep" onclick="swipeBtn('keep')" title="Keep (→)" aria-label="Keep">✓</button>
   </div>
-  <div class="muted" style="font-size:12px;">Swipe left to delete (3 s to cancel), right to keep. Arrow keys work too, Esc cancels.</div>
+  <div class="muted" style="font-size:12px;" id="swipe-hint"></div>
 </div>
 
 <div id="list-view" hidden>
@@ -192,7 +196,7 @@
 <div class="modal-overlay hidden" id="intro-modal">
   <div class="modal" style="width:min(440px,92vw);">
     <div class="modal-title" style="color:var(--warn)">Before you swipe</div>
-    <p style="margin-bottom:10px;"><b style="color:var(--danger)">← Swipe left deletes</b> after a 3-second countdown: tap Cancel to stop it.
+    <p style="margin-bottom:10px;"><b style="color:var(--danger)">← Swipe left deletes</b> <span id="intro-how"></span>
       <span id="intro-mode"></span></p>
     <p style="margin-bottom:10px;"><b style="color:var(--success)">Swipe right →</b> keeps it: nothing in Radarr, Sonarr or on disk changes.</p>
     <p class="muted" style="font-size:12px;">Change this any time under ⚙ Options.</p>
@@ -291,6 +295,7 @@ function render() {
   if (view === 'swipe' && !opts.confirm && !localStorage.getItem('erasarr-swipe-intro')) {
     $('intro-mode').textContent = opts.mode === 'remove' ? 'It is removed from Radarr/Sonarr together with its files.'
       : 'Its files are deleted and it is unmonitored (stays in Radarr/Sonarr, won\'t download again).';
+    $('intro-how').textContent = opts.countdown ? 'after a 3-second countdown: tap Cancel to stop it.' : 'immediately, without asking.';
     $('intro-modal').classList.remove('hidden');
   }
 }
@@ -391,7 +396,7 @@ function openSeasons(el, item) {
     const keys = [...box.querySelectorAll('input:checked')].map(i => i.value);
     if (!keys.length) return;
     box.remove();
-    swipeDelete(el, item, !opts.confirm, keys);  // one show = one action: countdown unless confirmation is on
+    swipeDelete(el, item, !opts.confirm && opts.countdown, keys);  // one show = one action, like a swipe
   };
 }
 
@@ -454,6 +459,11 @@ async function swipeDelete(el, item, withCountdown, seasonKeys = null) {
   render();
 }
 
+function hint() {
+  $('swipe-hint').textContent = opts.countdown ? 'Swipe left to delete (3 s to cancel), right to keep. Arrow keys work too, Esc cancels.'
+    : 'Swipe left deletes immediately, right keeps. Arrow keys work too.';
+}
+
 function closeIntro() { localStorage.setItem('erasarr-swipe-intro', '1'); $('intro-modal').classList.add('hidden'); }
 
 function swipeBtn(d) {
@@ -485,18 +495,21 @@ function bulk(d) { const l = selItems(); if (l.length) { selected.clear(); decid
 const opts = JSON.parse(localStorage.getItem('erasarr-delete-opts') || '{"mode": "unmonitor", "exclude": false, "confirm": false}');
 function saveOpts() {
   opts.mode = $('mode-remove').checked ? 'remove' : 'unmonitor';
-  opts.exclude = $('del-exclude').checked; opts.confirm = $('opt-confirm').checked;
+  opts.exclude = $('del-exclude').checked; opts.confirm = $('opt-confirm').checked; opts.countdown = $('opt-countdown').checked;
+  hint();
   $('del-exclude').disabled = opts.mode !== 'remove';
   localStorage.setItem('erasarr-delete-opts', JSON.stringify(opts));
 }
+opts.countdown ??= true;  // older saved options had no such key: countdown on
 $('mode-' + opts.mode).checked = true; $('del-exclude').checked = opts.exclude; $('opt-confirm').checked = opts.confirm;
+$('opt-countdown').checked = opts.countdown;
 $('del-exclude').disabled = opts.mode !== 'remove';
 
 let confirmed = doDelete;
 function askDelete(list, run = doDelete) {
   if (!list.length) return;
   pending = list; confirmed = run;
-  if (list.length === 1 && !opts.confirm) return run(true);  // true: not asked → swipe shows the cancellable countdown
+  if (list.length === 1 && !opts.confirm) return run(opts.countdown);  // not asked → swipe shows the countdown (if on)
   $('del-text').textContent = `${list.length} item(s), ${fmtSize(sum(list))}, will have their files deleted from disk. This cannot be undone.`;
   $('del-names').innerHTML = list.slice(0, 10).map(i => `<li>${esc(i.title)} <span class="muted">${esc(i.year)}</span></li>`).join('')
     + (list.length > 10 ? `<li class="muted">…and ${list.length - 10} more</li>` : '');
@@ -618,6 +631,7 @@ async function load() {
 }
 
 saveStats();
+hint();
 FIELDS.forEach(f => { if (saved[f] !== undefined && !['genre', 'xgenre', 'folder'].includes(f)) $(f).value = saved[f]; });
 load();
 </script>

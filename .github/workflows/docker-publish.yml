@@ -31,6 +31,10 @@ jobs:
           v=$(sed -n 's/^APP_VERSION = "\(.*\)".*/\1/p' app/app.py)
           [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME but app/app.py says $v"; exit 1; }
 
+      # browser-side logic (Library Review page, config encryption); Node is preinstalled on the runners
+      - name: UI checks
+        run: node tests/ui_check.js
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
