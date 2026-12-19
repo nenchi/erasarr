@@ -6,11 +6,11 @@
 {% block topbar_actions %}
 <form method="POST" action="/run" style="display:flex;gap:8px;" onsubmit="showRunOverlay('dry')">
   <input type="hidden" name="dry_run" value="1">
-  <button type="submit" class="btn btn-ghost btn-sm">⚙ Dry Run</button>
+  <button type="submit" class="btn btn-ghost btn-sm">{{ icon('preview', 14) }} Dry Run</button>
 </form>
 <form method="POST" action="/run" onsubmit="showRunOverlay('real')">
   <input type="hidden" name="dry_run" value="0">
-  <button type="submit" class="btn btn-primary btn-sm">▶ Run Now</button>
+  <button type="submit" class="btn btn-primary btn-sm">{{ icon('play', 14) }} Run Now</button>
 </form>
 
 <!-- Run overlay -->
@@ -54,7 +54,7 @@ function showRunOverlay(mode) {
   const title   = document.getElementById('run-overlay-title');
   const msg     = document.getElementById('run-overlay-msg');
   overlay.style.display = 'flex';
-  title.textContent = mode === 'dry' ? '⚙ Running Dry Run…' : '▶ Running Now…';
+  title.textContent = mode === 'dry' ? 'Running Dry Run…' : 'Running Now…';
   const phrases = mode === 'dry' ? _dryPhrases : _realPhrases;
   let i = 0;
   msg.textContent = phrases[0];
@@ -102,21 +102,21 @@ function showRunOverlay(mode) {
 <!-- Stats row 2 — space freed -->
 <div class="stats-grid">
   <div class="stat-card">
-    <div class="stat-label">🎬 Movies — Space Freed</div>
+    <div class="stat-label">{{ icon('movie', 16) }} Movies — Space Freed</div>
     <div class="stat-value">{{ freed_bytes_movies | filesize }}</div>
     <div class="stat-sub">
       {% if freed_movies_count %}{{ freed_movies_count }} movie{{ 's' if freed_movies_count != 1 }} deleted{% else %}no deletions recorded yet{% endif %}
     </div>
   </div>
   <div class="stat-card">
-    <div class="stat-label">📺 Episodes — Space Freed</div>
+    <div class="stat-label">{{ icon('episodes', 16) }} Episodes — Space Freed</div>
     <div class="stat-value">{{ freed_bytes_episodes | filesize }}</div>
     <div class="stat-sub">
       {% if freed_episodes_count %}{{ freed_episodes_count }} episode{{ 's' if freed_episodes_count != 1 }} deleted{% else %}no deletions recorded yet{% endif %}
     </div>
   </div>
   <div class="stat-card">
-    <div class="stat-label">💾 Total Space Freed</div>
+    <div class="stat-label">{{ icon('disk', 16) }} Total Space Freed</div>
     <div class="stat-value">{{ freed_bytes_total | filesize }}</div>
     <div class="stat-sub">
       {% if freed_movies_count or freed_episodes_count %}
@@ -128,7 +128,7 @@ function showRunOverlay(mode) {
     {% set active_rules = cfg.get('action_rules', []) | selectattr('enabled') | list %}
     {% set radarr_count = cfg.get('radarr_instances', []) | selectattr('enabled') | list | length %}
     {% set sonarr_count = cfg.get('sonarr_instances', []) | selectattr('enabled') | list | length %}
-    <div class="stat-label">⚙ Active Rules</div>
+    <div class="stat-label">{{ icon('settings', 16) }} Active Rules</div>
     <div class="stat-value">{{ active_rules | length }}</div>
     <div class="stat-sub">
       {%- if radarr_count %}{{ radarr_count }} Radarr{% endif %}
@@ -141,7 +141,7 @@ function showRunOverlay(mode) {
 
 <!-- Config Status -->
 <div class="card">
-  <div class="card-title">⬡ Configuration Status</div>
+  <div class="card-title">{{ icon('status', 18) }} Configuration Status</div>
   <table class="table">
     <thead>
       <tr>
@@ -286,7 +286,7 @@ function showRunOverlay(mode) {
 <!-- Dry-run Preview -->
 {% if preview_by_show or preview_movies %}
 <div class="card" style="border-color:var(--accent);border-width:1px;border-style:solid;">
-  <div class="card-title">🔍 Dry-run Preview <span style="font-size:12px;font-weight:400;color:var(--muted);margin-left:8px;">{{ (state.get('dry_run_preview',{})|length) }} item(s) — would be queued on a real run</span></div>
+  <div class="card-title">{{ icon('preview', 18) }} Dry-run Preview <span style="font-size:12px;font-weight:400;color:var(--muted);margin-left:8px;">{{ (state.get('dry_run_preview',{})|length) }} item(s) — would be queued on a real run</span></div>
 
   {% if preview_movies %}
   <div style="margin-bottom:14px;">
@@ -342,7 +342,7 @@ function showRunOverlay(mode) {
 <!-- Pending items -->
 {% if pending_by_show or pending_movies %}
 <div class="card">
-  <div class="card-title">⏳ Pending <span style="font-size:12px;font-weight:400;color:var(--muted);margin-left:8px;">{{ state.get('pending',{})|length }} item(s) awaiting delay / action</span></div>
+  <div class="card-title">{{ icon('pending', 18) }} Pending <span style="font-size:12px;font-weight:400;color:var(--muted);margin-left:8px;">{{ state.get('pending',{})|length }} item(s) awaiting delay / action</span></div>
 
   {% if pending_movies %}
   <div style="margin-bottom:14px;">
@@ -398,7 +398,7 @@ function showRunOverlay(mode) {
 <!-- Run Log -->
 <div class="card">
   <div class="section-header">
-    <div class="card-title" style="margin:0">◈ Recent Runs <span style="font-size:11px;font-weight:400;color:var(--muted);margin-left:8px;">(last {{ run_log|length }})</span></div>
+    <div class="card-title" style="margin:0">{{ icon('history', 18) }} Recent Runs <span style="font-size:11px;font-weight:400;color:var(--muted);margin-left:8px;">(last {{ run_log|length }})</span></div>
     <form method="POST" action="/api/clear-state" onsubmit="return confirm('This will wipe ALL data including deletion history and space freed statistics. Continue?')">
       <button type="submit" class="btn btn-ghost btn-sm">⚠ Full Reset</button>
     </form>
