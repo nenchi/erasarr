@@ -52,6 +52,10 @@
 .del-box > div { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .del-box .ok { color: var(--success); } .del-box .bad { color: var(--danger); }
 .del-box .err { flex-basis: 100%; color: var(--danger); font-size: 11px; padding-left: 22px; }
+.cd-n { font-size: 22px; color: var(--danger); }
+.cd-bar { height: 4px; background: var(--danger); border-radius: 2px; animation: cd 3s linear forwards; }
+.cd-cancel { margin-top: auto; justify-content: center; padding: 14px; font-size: 16px; color: #fff; border-color: #fff; }
+@keyframes cd { from { width: 100%; } to { width: 0; } }
 .spin { width: 12px; height: 12px; border: 2px solid #666; border-top-color: #fff; border-radius: 50%; display: inline-block; animation: spin .7s linear infinite; flex-shrink: 0; }
 .swipe-card.gone { transition: transform .4s, opacity .4s; transform: scale(.6) translateY(40px) !important; opacity: 0; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -154,10 +158,10 @@
   <div class="deck" id="deck"></div>
   <div class="deck-btns">
     <button class="round del" onclick="swipeBtn('delete')" title="Delete (←)" aria-label="Delete">✕</button>
-    <button class="round small" onclick="undoLast()" title="Undo (Backspace)" aria-label="Undo">↺</button>
+    <button class="round small" onclick="undoLast()" title="Cancel delete / undo last keep (Backspace)" aria-label="Cancel delete or undo last keep">↺</button>
     <button class="round keep" onclick="swipeBtn('keep')" title="Keep (→)" aria-label="Keep">✓</button>
   </div>
-  <div class="muted" style="font-size:12px;">Swipe left to delete (how: ⚙ Options), right to keep. Arrow keys work too.</div>
+  <div class="muted" style="font-size:12px;">Swipe left to delete (3 s to cancel), right to keep. ↺ cancels a delete or undoes a keep. Arrow keys work too.</div>
 </div>
 
 <div id="list-view" hidden>
@@ -178,7 +182,7 @@
 <div class="modal-overlay hidden" id="intro-modal">
   <div class="modal" style="width:min(440px,92vw);">
     <div class="modal-title" style="color:var(--warn)">Before you swipe</div>
-    <p style="margin-bottom:10px;"><b style="color:var(--danger)">← Swipe left deletes right away</b>, without asking.
+    <p style="margin-bottom:10px;"><b style="color:var(--danger)">← Swipe left deletes</b> after a 3-second countdown: tap Cancel (or ↺) to stop it.
       <span id="intro-mode"></span></p>
     <p style="margin-bottom:10px;"><b style="color:var(--success)">Swipe right →</b> keeps it: nothing in Radarr, Sonarr or on disk changes.</p>
     <p class="muted" style="font-size:12px;">Change this any time under ⚙ Options.</p>
@@ -325,7 +329,7 @@ function fly(el, item, d) {
   if (busy) return;
   if (d === 'delete') {  // spring back, then delete for real with live status on the card
     el.style.transform = ''; el.dataset.dir = '';
-    return askDelete([item], () => swipeDelete(el, item));
+    return askDelete([item], countdown => swipeDelete(el, item, countdown));
   }
   el.dataset.dir = d;
   stats.kept++; saveStats();
@@ -334,12 +338,32 @@ function fly(el, item, d) {
   setTimeout(() => decide([item], d), 200);
 }
 
-async function swipeDelete(el, item) {
+const DELETE_DELAY = 3000;  // ms to change your mind after a swipe left
+let cancelDelete = null;   // set while that countdown runs (Cancel button, ↺, Backspace)
+
+async function countdown(box) {
+  box.innerHTML = `<h4>Deleting in <span class="cd-n">3</span>…</h4><div class="cd-bar"></div>
+    <button class="btn btn-ghost cd-cancel">✕ Cancel</button>`;
+  let cancelled = false;
+  cancelDelete = () => { cancelled = true; };
+  box.querySelector('.cd-cancel').onclick = e => { e.stopPropagation(); cancelDelete(); };
+  for (let t = 0; t < DELETE_DELAY && !cancelled; t += 100) {
+    box.querySelector('.cd-n').textContent = Math.ceil((DELETE_DELAY - t) / 1000);
+    await new Promise(r => setTimeout(r, 100));
+  }
+  cancelDelete = null;
+  return !cancelled;
+}
+
+async function swipeDelete(el, item, withCountdown) {
   busy = true;
   const box = document.createElement('div');
   box.className = 'del-box';
-  box.innerHTML = `<h4>${opts.mode === 'remove' ? 'Removing' : 'Deleting'} ${esc(item.title)}</h4>`;
   el.appendChild(box);
+  if (withCountdown && !(await countdown(box))) {  // cancelled: card stays, nothing happened
+    box.remove(); busy = false; render(); return;
+  }
+  box.innerHTML = `<h4>${opts.mode === 'remove' ? 'Removing' : 'Deleting'} ${esc(item.title)}</h4>`;
   const step = text => {
     const d = document.createElement('div');
     d.innerHTML = `<span class="spin"></span><span>${esc(text)}</span>`;
@@ -388,7 +412,7 @@ function swipeBtn(d) {
   if (item && top.classList.contains('swipe-card')) fly(top, item, d);
 }
 
-function undoLast() { const i = undoStack.pop(); if (i) { stats.kept--; saveStats(); decide([i], null); } }
+function undoLast() { if (cancelDelete) return cancelDelete(); const i = undoStack.pop(); if (i) { stats.kept--; saveStats(); decide([i], null); } }
 
 document.addEventListener('keydown', e => {
   if (view !== 'swipe' || e.target.matches('input, select, textarea') || document.querySelector('.modal-overlay:not(.hidden)')) return;
@@ -424,7 +448,7 @@ let confirmed = doDelete;
 function askDelete(list, run = doDelete) {
   if (!list.length) return;
   pending = list; confirmed = run;
-  if (list.length === 1 && !opts.confirm) return run();
+  if (list.length === 1 && !opts.confirm) return run(true);  // true: not asked → swipe shows the cancellable countdown
   $('del-text').textContent = `${list.length} item(s), ${fmtSize(sum(list))}, will be removed from Radarr/Sonarr and their files deleted from disk. This cannot be undone.`;
   $('del-names').innerHTML = list.slice(0, 10).map(i => `<li>${esc(i.title)} <span class="muted">${esc(i.year)}</span></li>`).join('')
     + (list.length > 10 ? `<li class="muted">…and ${list.length - 10} more</li>` : '');
