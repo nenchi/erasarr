@@ -29,7 +29,7 @@ No Trakt.tv required. Reads watch history directly from your media server.
    - Decisions (keep/delete) are remembered; ✕ Finish shows the space freed per folder.
    - Items only on Jellyfin/Emby are listed with a badge and deleted through the media server.
    - Try it on sample data: `docker compose -f docker-compose.demo.yml up --build -d` (fake Radarr, Sonarr,
-     Jellyfin and Emby; `DEMO_EXTRA_MOVIES=5000` for a big library).
+     Jellyfin and Emby).
 9. Optional **two-factor login** (TOTP, any authenticator app) under *Account & 2FA*
 10. **Config export/import with optional password**: the export (it holds your API keys) can be encrypted in the
    browser (AES-256-GCM, PBKDF2-SHA256 600k); import detects an encrypted file and asks for the password. Needs HTTPS.
