@@ -84,7 +84,7 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); font
 }
 .nav-item:hover { color: var(--accent); }
 .nav-item.active { border-left-color: var(--accent); color: var(--accent); background: var(--chrome-active); }
-.nav-icon { font-size: 15px; width: 18px; text-align: center; }
+.nav-icon { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .sidebar-footer { padding: 14px 24px; font-size: 12px; color: var(--chrome-muted); }
 
 /* Main + page toolbar */
@@ -475,17 +475,31 @@ function toast(msg, kind) {
 <div class="sidebar-backdrop" id="sidebar-backdrop" onclick="toggleSidebar()"></div>
 <aside class="sidebar">
   <nav class="sidebar-nav">
-    {% macro nav(endpoint, icon, label) %}<a href="{{ url_for(endpoint) }}" class="nav-item {% if request.endpoint == endpoint %}active{% endif %}"><span class="nav-icon">{{ icon }}</span> {{ label }}</a>{% endmacro %}
-    {{ nav('dashboard', '⬡', 'Dashboard') }}
-    {{ nav('review', '⇆', 'Library Review') }}
+    {# line icons, one style for the whole sidebar (stroke = text colour, accent when active) #}
+    {% macro icon(name) %}
+      {% set ICONS = {
+      'dashboard': '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+      'review': '<rect x="7" y="3" width="10" height="16" rx="2"/><path d="M4 9l-2 3 2 3M20 9l2 3-2 3"/>',
+      'servers': '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4M10 8.5v5l4-2.5z"/>',
+      'arr': '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+      'settings': '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
+      'change_password': '<path d="M12 3l8 3v6c0 5-3.4 8.2-8 9-4.6-.8-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+      'export': '<path d="M12 4v11M7 10l5 5 5-5M4 20h16"/>',
+      'import': '<path d="M12 20V9M7 14l5-5 5 5M4 4h16"/>',
+    } %}
+      <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">{{ ICONS[name] | safe }}</svg>
+    {%- endmacro %}
+    {% macro nav(endpoint, label) %}<a href="{{ url_for(endpoint) }}" class="nav-item {% if request.endpoint == endpoint %}active{% endif %}">{{ icon(endpoint) }} {{ label }}</a>{% endmacro %}
+    {{ nav('dashboard', 'Dashboard') }}
+    {{ nav('review', 'Library Review') }}
     <div class="nav-label">Settings</div>
-    {{ nav('servers', '◈', 'Media Servers') }}
-    {{ nav('arr', '◉', 'Arr Apps') }}
-    {{ nav('settings', '◎', 'Actions') }}
-    {{ nav('change_password', '🔒', 'Account & 2FA') }}
+    {{ nav('servers', 'Media Servers') }}
+    {{ nav('arr', 'Arr Apps') }}
+    {{ nav('settings', 'Actions') }}
+    {{ nav('change_password', 'Account & 2FA') }}
     <div class="nav-label">Backup</div>
-    <a href="/api/export-config" class="nav-item" onclick="exportConfig();return false;" title="Download config as JSON (optionally password-encrypted)"><span class="nav-icon">⬇</span> Export Config</a>
-    <a href="#" class="nav-item" onclick="document.getElementById('import-file').click();return false;" title="Restore config from JSON"><span class="nav-icon">⬆</span> Import Config</a>
+    <a href="/api/export-config" class="nav-item" onclick="exportConfig();return false;" title="Download config as JSON (optionally password-encrypted)">{{ icon('export') }} Export Config</a>
+    <a href="#" class="nav-item" onclick="document.getElementById('import-file').click();return false;" title="Restore config from JSON">{{ icon('import') }} Import Config</a>
     <input type="file" id="import-file" accept=".json,application/json" style="display:none" onchange="importConfig(this)">
   </nav>
   <div class="sidebar-footer">v{{ app_version }}</div>
