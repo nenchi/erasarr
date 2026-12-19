@@ -342,6 +342,9 @@ def web_basics():
         code, body, _ = call(page)
         ok(code == 200 and "<html" in body.lower(), f"page {page}")
     ok(VERSION in call("/")[1], f"version {VERSION} shown")
+    for f in ("logo.svg", "icons/radarr.svg", "icons/sonarr.svg", "icons/jellyfin.svg", "icons/emby.svg"):
+        code, body, _ = call("/static/" + f)
+        ok(code == 200 and "<svg" in body, f"static {f}")
 
 
 def config(jellyfin, emby, radarr, sonarr):
