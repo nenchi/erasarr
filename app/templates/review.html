@@ -101,6 +101,10 @@
 @media (max-width: 768px) { .tiles { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
   .large .tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; } }
 
+.pager { display: flex; gap: 6px; align-items: center; justify-content: center; flex-wrap: wrap; margin: 12px 0; font-size: 13px; color: var(--muted); }
+.pager span { padding: 0 8px; }
+.pager select { width: auto; margin-left: 10px; }
+
 /* List */
 .bulk { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
   padding: 10px 12px; background: var(--toolbar); border: 1px solid var(--border); border-radius: 4px; margin-top: 10px; }
@@ -137,7 +141,7 @@
 
 <details class="filter-box" id="filter-box" open>
 <summary>☰ Filters <span id="filter-n" class="badge badge-blue" hidden></span></summary>
-<div class="filters" onchange="selected.clear(); render()">
+<div class="filters" onchange="selected.clear(); page = 0; render()">
   <label>Type <select class="form-select" id="kind"><option value="">All</option><option value="movie">Movies</option><option value="series">TV Shows</option></select></label>
   <label>Source <select class="form-select" id="source"><option value="">All</option>
     <option value="arr">In Radarr/Sonarr</option><option value="noarr">Not in Radarr/Sonarr</option></select></label>
@@ -157,7 +161,7 @@
   <label class="list-only">Show <select class="form-select" id="show">
     <option value="none">Undecided</option><option value="delete">Marked for deletion</option>
     <option value="keep">Kept</option><option value="all">All</option></select></label>
-  <label class="list-only">Search <input class="form-input" id="q" type="search" oninput="selected.clear(); render()"></label>
+  <label class="list-only">Search <input class="form-input" id="q" type="search" oninput="selected.clear(); page = 0; render()"></label>
 </div>
 </details>
 
@@ -207,6 +211,7 @@
     <span class="c-kind">Type</span><span class="c-rating">Rating</span><span>Size</span><span class="c-dec">Decision</span>
   </div>
   <div id="rows"></div>
+  <div class="pager" id="pager"></div>
   <div class="bulk">
     <span id="sel-n" class="muted"></span><span style="flex:1"></span>
     <button class="btn btn-ghost btn-sm" onclick="bulk('keep')">✓ Keep</button>
@@ -268,6 +273,8 @@ const sum = list => list.reduce((a, i) => a + i.size, 0);
 const FIELDS = ['source', 'folder', 'status', 'kind', 'genre', 'xgenre', 'rating', 'maxrating', 'sort', 'show', 'q'];
 const saved = JSON.parse(localStorage.getItem('erasarr-review') || '{}');
 let items = [], selected = new Set(), pending = [], expanded = new Set();
+// big libraries: list/posters show one page; select-all and totals still cover the whole filtered list
+let page = 0, perPage = +saved.perPage || 100;
 // a show and one of its seasons both picked: the show covers the season
 const dedupe = list => { const keys = new Set(list.map(i => i.key)); return list.filter(i => !keys.has(i.parent)); };
 // phone or tablet (touch screen) → swipe first and filters folded away; desktop → list
@@ -299,10 +306,10 @@ function filtered(undecidedOnly) {
     && (undecidedOnly || !q || i.title.toLowerCase().includes(q))).sort(cmp);
 }
 
-function setView(v) { view = v; selected.clear(); render(); }
+function setView(v) { view = v; selected.clear(); page = 0; render(); }
 
 function render() {
-  const st = {view}; FIELDS.forEach(f => st[f] = $(f).value);
+  const st = {view, perPage}; FIELDS.forEach(f => st[f] = $(f).value);
   const active = ['source', 'folder', 'status', 'kind', 'genre', 'xgenre', 'q'].filter(f => $(f).value).length
     + (+$('rating').value > 0) + (+$('maxrating').value < 99);
   $('filter-n').hidden = !active; $('filter-n').textContent = active;
@@ -592,10 +599,18 @@ function renderList() {
   if (loadingSince) { $('rows').innerHTML = loadingHtml(); $('list-count').textContent = ''; return; }
   const list = filtered(false);
   $('list-count').textContent = `${list.length} items · ${fmtSize(sum(list))}`;
+  const pages = Math.max(1, Math.ceil(list.length / perPage));
+  page = Math.min(page, pages - 1);  // after deleting from the last page
+  const shown = list.slice(page * perPage, (page + 1) * perPage);
   $('rows').innerHTML = (view === 'list'
-    ? list.map(i => row(i) + (expanded.has(i.key) ? items.filter(s => s.parent === i.key).map(row).join('') : '')).join('')
-    : list.length ? `<div class="tiles">${list.map(tile).join('')}</div>` : '')
+    ? shown.map(i => row(i) + (expanded.has(i.key) ? items.filter(s => s.parent === i.key).map(row).join('') : '')).join('')
+    : list.length ? `<div class="tiles">${shown.map(tile).join('')}</div>` : '')
     || '<div class="muted" style="padding:30px;text-align:center;">Nothing matches these filters</div>';
+  const go = (p, label, title, off) => `<button class="btn btn-ghost btn-sm" title="${title}" ${off ? 'disabled' : `onclick="page = ${p}; renderList(); $('list-view').scrollIntoView()"`}>${label}</button>`;
+  $('pager').innerHTML = `${go(0, '⏮', 'First page', page === 0)}${go(page - 1, '‹', 'Previous page', page === 0)}
+    <span>Page ${page + 1} of ${pages}</span>${go(page + 1, '›', 'Next page', page >= pages - 1)}${go(pages - 1, '⏭', 'Last page', page >= pages - 1)}
+    <select class="form-select" aria-label="Items per page" onchange="perPage = +this.value; page = 0; render()">
+      ${[50, 100, 250, 500].map(n => `<option value="${n}" ${n === perPage ? 'selected' : ''}>${n} per page</option>`).join('')}</select>`;
   $('all').checked = list.length > 0 && list.every(i => selected.has(i.key));
   updateBulk();
 }
