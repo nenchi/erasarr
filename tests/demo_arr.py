@@ -9,6 +9,8 @@ Posters are generated SVGs (data: URIs), so the browser needs no internet. API k
 """
 import base64
 import json
+import os
+import random
 import re
 import threading
 import urllib.parse
@@ -33,6 +35,25 @@ SHOWS = [  # title, year, genres, rating, seasons, episodes/season, GB/episode
     ("Haunted Lighthouse", 2021, ["Horror", "Mystery"], 6.0, 2, 6, 1.8), ("Office Plants", 2019, ["Comedy"], 7.7, 4, 10, 0.6),
     ("Dragon Riders Academy", 2017, ["Animation", "Fantasy", "Kids"], 7.0, 3, 20, 0.4), ("Planet Oceans", 2022, ["Documentary"], 8.9, 1, 6, 3.2),
 ]
+# filler for a big library (pages in Library Review): DEMO_EXTRA_MOVIES / DEMO_EXTRA_SHOWS, same titles every start
+_rnd = random.Random(42)
+_A = ["Silent", "Broken", "Golden", "Last", "Hidden", "Crimson", "Frozen", "Electric", "Lost", "Midnight", "Wild", "Paper",
+      "Iron", "Neon", "Lonely", "Secret", "Burning", "Distant", "Little", "Savage"]
+_B = ["River", "Empire", "Garden", "Signal", "Harbor", "Machine", "Kingdom", "Highway", "Summer", "Witness", "Orchard",
+      "Frontier", "Lantern", "Circus", "Echo", "Voyage", "Shadow", "Island", "Protocol", "Comet"]
+_G = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "Horror", "Mystery",
+      "Romance", "Science Fiction", "Thriller"]
+
+
+def _title(i):
+    return f"{_rnd.choice(_A)} {_rnd.choice(_B)}" + (f" {i // 400 + 1}" if i >= 400 else "")
+
+
+MOVIES += [(_title(i), _rnd.randint(1970, 2025), _rnd.sample(_G, _rnd.randint(1, 3)), round(_rnd.uniform(3, 9), 1),
+            round(_rnd.uniform(0.8, 40), 1)) for i in range(int(os.environ.get("DEMO_EXTRA_MOVIES", 600)))]
+SHOWS += [(_title(i + 7), _rnd.randint(1995, 2025), _rnd.sample(_G, _rnd.randint(1, 2)), round(_rnd.uniform(4, 9), 1),
+           _rnd.randint(1, 6), _rnd.randint(6, 13), round(_rnd.uniform(0.3, 2.5), 1))
+          for i in range(int(os.environ.get("DEMO_EXTRA_SHOWS", 60)))]
 PALETTE = ["#e05252", "#4f9cf9", "#27c24c", "#ffa500", "#7c5cfc", "#13b5a5", "#d94f9b", "#8a6d3b"]
 # only on one media server, so Library Review lists them as "Not in Radarr/Sonarr"
 MEDIA_ONLY = {

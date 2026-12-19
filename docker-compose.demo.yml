@@ -16,4 +16,7 @@ services:
     pull_policy: never               # built locally by the erasarr service, nothing to pull
     command: python /demo/demo_arr.py
     volumes: ["./tests/demo_arr.py:/demo/demo_arr.py:ro"]
+    environment:                     # extra generated titles, to see pages; try 5000 for a big library
+      DEMO_EXTRA_MOVIES: ${DEMO_EXTRA_MOVIES:-600}
+      DEMO_EXTRA_SHOWS: ${DEMO_EXTRA_SHOWS:-60}
     healthcheck: {disable: true}
