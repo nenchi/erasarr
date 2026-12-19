@@ -463,10 +463,21 @@ def two_factor():
     call("/logout")
     code, _, loc = call("/login", {"username": "admin", "password": "smoke-pass-123"})
     ok(code == 302 and loc.endswith("/login/2fa") and call("/")[0] == 302, "login with password only → asks for code, not logged in")
+    ok('href="/logout">← Back to login' in call("/login/2fa")[1], "2FA page: back to login")
     code, body, _ = call("/login/2fa", {"code": totp(secret, step)})
-    ok(code == 200 and "Invalid code" in body, "2FA: code already used can't be replayed")
+    ok(code == 200 and "just used" in body, "2FA: code already used can't be replayed, says so")
+    code, body, _ = call("/login/2fa", {"code": "000000"})
+    ok(code == 200 and "Invalid code — 4 tries left" in body, "2FA: wrong code shows tries left; the reused code didn't count")
     code, _, loc = call("/login/2fa", {"code": totp(secret, step + 1)})
     ok(code == 302 and call("/")[0] == 200, "2FA: login with a fresh code")
+    # a successful login clears the wrong tries: logout, one wrong code → 4 left again, not 3
+    call("/logout")
+    call("/login", {"username": "admin", "password": "smoke-pass-123"})
+    ok("Invalid code — 4 tries left" in call("/login/2fa", {"code": "000000"})[1], "2FA: wrong tries reset after a successful login")
+    while int(time.time()) // 30 < step + 1:  # the next unused code (step + 2) is valid from then on
+        time.sleep(1)
+    code, _, _ = call("/login/2fa", {"code": totp(secret, step + 2)})
+    ok(code == 302 and call("/")[0] == 200, "2FA: logged in again")
 
 
 def review():

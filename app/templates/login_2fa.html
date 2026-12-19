@@ -9,5 +9,6 @@
   </div>
   <button class="btn btn-primary" type="submit">Verify</button>
 </form>
+<div class="form-hint" style="margin-top:14px;"><a href="{{ url_for('logout') }}">← Back to login</a></div>
 <div class="form-hint" style="margin-top:14px;">Lost your device? Run <code>python cli.py --disable-2fa USER</code> in the container.</div>
 {% endblock %}

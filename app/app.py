@@ -38,7 +38,7 @@ logger = logging.getLogger("erasarr.web")
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 DB_FILE = os.path.join(DATA_DIR, "erasarr.db")
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.1.1"
 
 os.makedirs(DATA_DIR, exist_ok=True)
 
@@ -231,9 +231,20 @@ def totp_verify(username: str, secret: str, code: str) -> bool:
             return True
     return False
 
+def totp_used(username: str, secret: str, code: str) -> bool:
+    """The right code, but already used (log out and in again within 30 s): not a wrong guess, don't count it."""
+    code, now = code.replace(" ", ""), int(time.time()) // 30
+    return any(step <= _totp_last.get(username, -1) and hmac.compare_digest(totp_code(secret, step), code)
+               for step in (now - 1, now, now + 1))
+
 def throttled(key: str, limit: int = 5, window: int = 300) -> bool:
     n, start = _fails.get(key, (0, 0))
     return n >= limit and time.time() - start < window
+
+def wait_left(key: str, window: int = 300) -> str:
+    """How long a lockout still lasts, for the message: '3 min 40 s'."""
+    s = max(1, int(window - (time.time() - _fails.get(key, (0, 0))[1])))
+    return f"{s // 60} min {s % 60} s" if s >= 60 else f"{s} s"
 
 def note_fail(key: str, window: int = 300):
     n, start = _fails.get(key, (0, 0))
@@ -460,6 +471,8 @@ def register():
     return render_template("register.html")
 
 def _finish_login(user: dict):
+    for k in ("pw:", "2fa:"):  # logged in: earlier wrong tries no longer count toward a lockout
+        _fails.pop(k + user["username"], None)
     session.clear()
     session["logged_in"] = True
     session["username"] = user["username"]
@@ -473,7 +486,7 @@ def login():
         username = request.form.get("username", "")
         password = request.form.get("password", "")
         if throttled("pw:" + username, limit=10):
-            flash("Too many failed attempts — wait 5 minutes", "error")
+            flash(f"Too many failed attempts — try again in {wait_left('pw:' + username)}", "error")
             return render_template("login.html"), 429
         user = load_user(username)
         if user and check_password_hash(user["password_hash"], password):
@@ -495,12 +508,16 @@ def login_2fa():
     if request.method == "POST":
         user = load_user(username)
         if throttled("2fa:" + username):  # server-side: the session cookie could be replayed to reset a counter in it
-            flash("Too many wrong codes — wait 5 minutes", "error")
+            flash(f"Too many wrong codes — try again in {wait_left('2fa:' + username)}", "error")
             return render_template("login_2fa.html"), 429
         if user and user.get("totp_secret") and totp_verify(username, user["totp_secret"], request.form.get("code", "")):
             return _finish_login(user)
+        if user and user.get("totp_secret") and totp_used(username, user["totp_secret"], request.form.get("code", "")):
+            flash("This code was just used — wait for the next one (up to 30 s)", "error")
+            return render_template("login_2fa.html")
         note_fail("2fa:" + username)
-        flash("Invalid code", "error")
+        left = 5 - _fails["2fa:" + username][0]
+        flash(f"Invalid code — {left} {'try' if left == 1 else 'tries'} left" if left > 0 else f"Too many wrong codes — try again in {wait_left('2fa:' + username)}", "error")
     return render_template("login_2fa.html")
 
 @app.route("/logout")
