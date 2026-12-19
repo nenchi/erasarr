@@ -296,6 +296,12 @@ class RadarrClient:
     def movie_has_tag(self, movie: dict, tag_id: int) -> bool:
         return tag_id in movie.get("tags", [])
 
+    def delete_movie(self, movie_id: int, exclude: bool = False):
+        """Remove the movie from Radarr together with its files (Library Review)."""
+        r = requests.delete(f"{self.address}/api/v3/movie/{movie_id}", timeout=60, params={
+            "apikey": self.api_key, "deleteFiles": "true", "addImportExclusion": str(exclude).lower()})
+        r.raise_for_status()
+
     def delete_movie_file(self, movie: dict):
         if "movieFile" in movie:
             file_id = movie["movieFile"]["id"]
@@ -357,6 +363,12 @@ class SonarrClient:
             json={"id": 0, "label": label}, timeout=15
         )
         return r.json()["id"]
+
+    def delete_series(self, series_id: int, exclude: bool = False):
+        """Remove the series from Sonarr together with its files (Library Review)."""
+        r = requests.delete(f"{self.address}/api/v3/series/{series_id}", timeout=60, params={
+            "apikey": self.api_key, "deleteFiles": "true", "addImportListExclusion": str(exclude).lower()})
+        r.raise_for_status()
 
     def series_has_tag(self, series: dict, tag_id: int) -> bool:
         return tag_id in series.get("tags", [])

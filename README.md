@@ -15,6 +15,11 @@ No Trakt.tv required. Reads watch history directly from your media server.
 5. Takes configurable **actions** per rule: unmonitor, delete file, add tag
 6. Respects a **delay** — wait N days after watching before acting
 7. Runs on a **schedule** you define, or manually via the web UI
+8. **Library Review** — go through everything on disk in Radarr/Sonarr and decide keep or delete: swipe cards
+   (phone) or an arr-style list with multi-select (desktop). Filter by type, genre (include/exclude) and rating;
+   decisions are remembered. Nothing is deleted until you confirm; deleting removes the item and its files from
+   Radarr/Sonarr (optionally with an import list exclusion).
+9. Optional **two-factor login** (TOTP, any authenticator app) under *Account & 2FA*
 
 ---
 
@@ -242,6 +247,9 @@ Add SSL via Let's Encrypt / Certbot.
 - Check the precondition tag — is it applied to the media in Radarr/Sonarr?
 - Check the delay — items may be in "Pending" status
 - Try a Dry Run first to see what would happen
+
+**Lost your 2FA device?**
+- `docker exec erasarr python cli.py --data /data --disable-2fa <user>`, then log in with your password
 
 **Want to reprocess something?**
 - Clear state from the Dashboard (resets all tracking)

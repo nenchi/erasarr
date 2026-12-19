@@ -17,12 +17,18 @@ Monitor, one dry run (changes nothing) then a live run:
   - a second run changes nothing; with Sonarr's tag API down the precondition rule acts on nothing (not everything)
   - Jellyfin only gets the Authorization header, Emby only X-Emby-Token
 CLI: cli.py --dry-run and a live run from the same database change nothing more.
+2FA (TOTP): enable with a code, login then asks for one, a used code can't be replayed; cli.py --disable-2fa resets it.
+Library Review: library from Radarr/Sonarr (only items with files), keep/delete decisions remembered, delete calls
+  Radarr DELETE /movie/<id>?deleteFiles=true and forgets the decision.
 """
+import base64
+import hmac
 import http.cookiejar
 import json
 import os
 import re
 import shlex
+import struct
 import subprocess
 import sys
 import threading
@@ -42,12 +48,14 @@ OLD = "2026-01-01T20:00:00Z"                                            # watche
 NOW = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")         # watched just now (inside the delay)
 
 writes = []  # (app, method, path) of every change the fakes received
+raw_deletes = []  # full DELETE request paths (with query) Radarr/Sonarr received
 fail_sonarr_tags = [False]  # Sonarr's tag API down (precondition must then select nothing)
 calls = {"jellyfin": [], "emby": []}  # (path, headers) of every media server request
 
 
 def movie(mid, title, imdb):
-    return {"id": mid, "title": title, "imdbId": imdb, "monitored": True, "tags": [], "movieFile": {"id": mid * 10, "size": 4_000_000_000}}
+    return {"id": mid, "title": title, "imdbId": imdb, "monitored": True, "tags": [], "movieFile": {"id": mid * 10, "size": 4_000_000_000},
+            "sizeOnDisk": 4_000_000_000, "genres": ["Action"], "ratings": {"imdb": {"value": 7.5 + mid}}}
 
 
 def episode(eid, series_id, s, e):
@@ -58,7 +66,8 @@ def episode(eid, series_id, s, e):
 radarr_movies = {1: movie(1, "The Matrix", "tt0133093"), 2: movie(2, "Inception", "tt1375666"), 3: movie(3, "Dune", "tt1160419")}
 radarr_tags = []
 sonarr_tags = [{"id": 7, "label": "cleanup"}, {"id": 8, "label": "force-season"}]
-sonarr_series = {1: {"id": 1, "title": "Show A", "tvdbId": 100, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]},
+sonarr_series = {1: {"id": 1, "title": "Show A", "tvdbId": 100, "tags": [], "genres": ["Animation"], "ratings": {"value": 6.1},
+                     "statistics": {"sizeOnDisk": 5_000_000}, "seasons": [{"seasonNumber": 1, "monitored": True}]},
                  2: {"id": 2, "title": "Show B", "tvdbId": 200, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]},
                  3: {"id": 3, "title": "Show C", "tvdbId": 300, "tags": [7], "seasons": [{"seasonNumber": 1, "monitored": True}]},
                  4: {"id": 4, "title": "Show D", "tvdbId": 400, "tags": [8], "seasons": [{"seasonNumber": 1, "monitored": True}]},
@@ -184,6 +193,7 @@ class FakeRadarr(Fake):
 
     def do_DELETE(self):
         writes.append(("radarr", "DELETE", self.route))
+        raw_deletes.append(self.path)
         self.reply(200, {})
 
 
@@ -248,10 +258,12 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), NoRedirect)
 
 
-def call(path, form=None, files=None):
-    """GET, or POST a form / multipart upload. Returns (status, body text, Location)."""
+def call(path, form=None, files=None, json_body=None):
+    """GET, or POST a form / multipart upload / JSON. Returns (status, body text, Location)."""
     data, headers = None, {}
-    if files:
+    if json_body is not None:
+        data, headers["Content-Type"] = json.dumps(json_body).encode(), "application/json"
+    elif files:
         boundary = uuid.uuid4().hex
         parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; filename="{fname}"\r\n'
                  f'Content-Type: application/json\r\n\r\n{content}\r\n' for name, (fname, content) in files.items()]
@@ -304,7 +316,7 @@ def web_basics():
     code, body, _ = call("/login", {"username": "admin", "password": "wrong"})
     ok(code == 200 and "Invalid credentials" in body, "wrong password refused")
     ok(call("/login", {"username": "admin", "password": "smoke-pass-123"})[0] == 302, "login")
-    for page in ("/", "/servers", "/arr", "/settings", "/change-password"):
+    for page in ("/", "/servers", "/arr", "/settings", "/change-password", "/account", "/review"):
         code, body, _ = call(page)
         ok(code == 200 and "<html" in body.lower(), f"page {page}")
     ok(VERSION in call("/")[1], f"version {VERSION} shown")
@@ -407,6 +419,52 @@ def monitor(cfg):
     ok(authed and all("api_key" not in p and h.get("X-Emby-Token") == KEY for p, h in authed), "Emby: X-Emby-Token header only")
 
 
+def totp(secret, step=None):
+    step = int(time.time()) // 30 if step is None else step
+    h = hmac.new(base64.b32decode(secret), struct.pack(">Q", step), "sha1").digest()
+    o = h[-1] & 15
+    return f"{(int.from_bytes(h[o:o + 4], 'big') & 0x7FFFFFFF) % 1_000_000:06d}"
+
+
+def two_factor():
+    body = call("/account")[1]
+    secret = re.search(r"<code[^>]*>([A-Z2-7]{32})</code>", body)[1]
+    ok("<svg" in body and "otpauth" not in body, "2FA setup: QR code + manual key")
+    call("/account", {"action": "2fa_enable", "code": "000000"})
+    ok("Invalid code" in call("/account")[1], "2FA: wrong code refused")
+    step = int(time.time()) // 30
+    call("/account", {"action": "2fa_enable", "code": totp(secret, step)})
+    ok("Two-factor authentication enabled" in call("/account")[1], "2FA enabled")
+    call("/logout")
+    code, _, loc = call("/login", {"username": "admin", "password": "smoke-pass-123"})
+    ok(code == 302 and loc.endswith("/login/2fa") and call("/")[0] == 302, "login with password only → asks for code, not logged in")
+    code, body, _ = call("/login/2fa", {"code": totp(secret, step)})
+    ok(code == 200 and "Invalid code" in body, "2FA: code already used can't be replayed")
+    code, _, loc = call("/login/2fa", {"code": totp(secret, step + 1)})
+    ok(code == 302 and call("/")[0] == 200, "2FA: login with a fresh code")
+
+
+def review():
+    code, body, _ = call("/api/library")
+    lib = {i["key"]: i for i in json.loads(body)["items"]}
+    ok(code == 200 and {"movie:r1:1", "movie:r1:2", "series:n1:1"} <= set(lib) and "series:n1:2" not in lib,
+       "library: Radarr movies + Sonarr shows with files (no-file shows left out)")
+    ok(lib["movie:r1:1"]["rating"] == 8.5 and lib["series:n1:1"]["genres"] == ["Animation"], "library: rating + genres")
+    item = lambda k: {"key": k, "title": lib[k]["title"]}
+    ok(json.loads(call("/api/decisions", json_body={"decision": "delete", "items": [item("movie:r1:2")]})[1])["ok"], "mark for deletion")
+    call("/api/decisions", json_body={"decision": "keep", "items": [item("movie:r1:1")]})
+    lib = {i["key"]: i for i in json.loads(call("/api/library")[1])["items"]}
+    ok(lib["movie:r1:2"]["decision"] == "delete" and lib["movie:r1:1"]["decision"] == "keep" and lib["movie:r1:3"]["decision"] is None,
+       "decisions remembered")
+    ok(call("/api/decisions", json_body={"decision": "nuke", "items": []})[0] == 400, "unknown decision refused")
+    r = json.loads(call("/api/review/delete", json_body={"keys": ["movie:r1:2", "movie:zz:9"], "exclude": True})[1])
+    ok(r["deleted"] == ["movie:r1:2"] and len(r["failed"]) == 1, "delete: one deleted, unknown instance reported as failed")
+    ok(any(p.startswith("/api/v3/movie/2?") and "deleteFiles=true" in p and "addImportExclusion=true" in p for p in raw_deletes),
+       "Radarr DELETE /movie/2 with deleteFiles + import exclusion")
+    lib = {i["key"]: i for i in json.loads(call("/api/library")[1])["items"]}
+    ok(lib["movie:r1:2"]["decision"] is None, "deleted item's decision forgotten")
+
+
 def cli():
     if not CLI:
         return print("skip CLI (set CLI=... to test cli.py)")
@@ -420,13 +478,20 @@ def cli():
     r = subprocess.run(CLI[:-1] + ["/nonexistent"] if CLI[-2:-1] == ["--data"] else CLI + ["--data", "/nonexistent"],
                        capture_output=True, text=True, timeout=60)
     ok(r.returncode == 1 and "Database not found" in r.stdout, "cli.py without a database: clear error")
+    r = subprocess.run(CLI + ["--disable-2fa", "admin"], capture_output=True, text=True, timeout=60)
+    ok(r.returncode == 0 and "2FA disabled" in r.stdout, "cli.py --disable-2fa")
+    call("/logout")
+    code, _, loc = call("/login", {"username": "admin", "password": "smoke-pass-123"})
+    ok(code == 302 and not loc.endswith("/2fa"), "after --disable-2fa: password login only")
 
 
 def main():
     servers = serve(FakeJellyfin), serve(FakeEmby), serve(FakeRadarr), serve(FakeSonarr)
     wait_for_app()
     web_basics()
+    two_factor()
     monitor(config(*servers))
+    review()
     cli()
     code, _, _ = call("/logout")
     ok(code == 302 and call("/")[0] == 302 and call("/api/state")[0] == 302, "logout")

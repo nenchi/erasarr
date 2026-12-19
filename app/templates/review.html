@@ -1,0 +1,323 @@
+{% extends "base.html" %}
+{% block title %}Library Review — Erasarr{% endblock %}
+{% block page_title %}Library Review{% endblock %}
+{% block page_sub %}Keep or delete what's on disk — decisions are remembered{% endblock %}
+{% block content_class %}wide{% endblock %}
+{% block topbar_actions %}
+<div class="seg" role="tablist">
+  <button class="btn btn-sm" id="v-swipe" onclick="setView('swipe')">⇆ Swipe</button>
+  <button class="btn btn-sm" id="v-list" onclick="setView('list')">☰ List</button>
+</div>
+<button class="btn btn-ghost btn-sm" onclick="load()" title="Reload from Radarr/Sonarr">⟳ Refresh</button>
+{% endblock %}
+{% block extra_head %}
+<style>
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+.seg .btn { border-radius: 0; background: transparent; color: var(--muted); }
+.seg .btn.on { background: var(--accent); color: #fff; }
+.filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; align-items: flex-end; }
+.filters label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); min-width: 130px; flex: 1 1 130px; max-width: 220px; }
+.marked { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 14px;
+  background: rgba(240,80,80,.1); border: 1px solid rgba(240,80,80,.35); border-radius: 4px; }
+.marked b { color: var(--danger); }
+.muted { color: var(--muted); }
+
+/* Swipe */
+.deck-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.deck { position: relative; width: min(360px, 92vw); height: min(540px, 68vh); }
+.swipe-card { position: absolute; inset: 0; border-radius: 8px; overflow: hidden; background: var(--surface2);
+  box-shadow: 0 6px 24px rgba(0,0,0,.45); touch-action: pan-y; user-select: none; cursor: grab; transition: transform .25s; }
+.swipe-card:first-child:not(:last-child) { transform: scale(.95) translateY(10px); filter: brightness(.7); }
+.swipe-card img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.swipe-card .info { position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 16px 16px; color: #fff;
+  background: linear-gradient(transparent, rgba(0,0,0,.92) 45%); }
+.swipe-card h3 { font-size: 20px; font-weight: 500; }
+.swipe-card .meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; font-size: 12px; }
+.swipe-card .meta span { background: rgba(255,255,255,.15); padding: 2px 8px; border-radius: 99px; }
+.swipe-card p { font-size: 12px; line-height: 1.45; color: #ccc; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.stamp { position: absolute; top: 24px; padding: 4px 12px; border: 3px solid; border-radius: 6px; font-size: 26px; font-weight: 700; opacity: 0; transition: opacity .1s; }
+.stamp.keep { left: 20px; color: var(--success); transform: rotate(-12deg); }
+.stamp.del { right: 20px; color: var(--danger); transform: rotate(12deg); }
+.swipe-card[data-dir=keep] .stamp.keep, .swipe-card[data-dir=delete] .stamp.del { opacity: 1; }
+.deck-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+  border: 2px dashed var(--border); border-radius: 8px; color: var(--muted); padding: 20px; }
+.deck-btns { display: flex; gap: 18px; align-items: center; }
+.round { width: 60px; height: 60px; border-radius: 50%; border: 2px solid; background: var(--surface); font-size: 24px; cursor: pointer; }
+.round.small { width: 44px; height: 44px; font-size: 18px; border-color: var(--muted); color: var(--muted); }
+.round.del { border-color: var(--danger); color: var(--danger); }
+.round.keep { border-color: var(--success); color: var(--success); }
+
+/* List */
+.bulk { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+  padding: 10px 12px; background: var(--toolbar); border: 1px solid var(--border); border-radius: 4px; margin-top: 10px; }
+.row, .row-head { display: grid; grid-template-columns: 24px 40px minmax(0,1fr) 70px 56px 80px 84px; gap: 12px; align-items: center;
+  padding: 6px 12px; border-bottom: 1px solid var(--border); border-left: 3px solid transparent; }
+.row-head { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+.row { cursor: pointer; }
+.row:hover { background: rgba(255,255,255,.03); }
+.row.sel { background: rgba(79,156,249,.1); }
+.row.d-delete { border-left-color: var(--danger); }
+.row.d-keep { border-left-color: var(--success); }
+.row img, .row .noimg { width: 40px; height: 60px; object-fit: cover; border-radius: 2px; background: var(--surface2); }
+.row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .sub { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row input, .row-head input { width: 16px; height: 16px; accent-color: var(--accent); }
+@media (max-width: 768px) {
+  .filters label { max-width: none; flex-basis: calc(50% - 5px); min-width: 0; }
+  .row, .row-head { grid-template-columns: 24px 40px minmax(0,1fr) 70px; gap: 10px; padding: 6px 8px; }
+  .row .c-kind, .row .c-rating, .row .c-dec, .row-head .c-kind, .row-head .c-rating, .row-head .c-dec { display: none; }
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div id="status" class="muted" style="margin-bottom:10px;"></div>
+
+<div class="filters" onchange="selected.clear(); render()">
+  <label>Type <select class="form-select" id="kind"><option value="">All</option><option value="movie">Movies</option><option value="series">TV Shows</option></select></label>
+  <label>Genre <select class="form-select" id="genre"><option value="">Any</option></select></label>
+  <label>Exclude genre <select class="form-select" id="xgenre"><option value="">None</option></select></label>
+  <label>Min rating <select class="form-select" id="rating">
+    <option value="0">Any</option>{% for r in range(4, 10) %}<option value="{{ r }}">★ {{ r }}+</option>{% endfor %}</select></label>
+  <label>Max rating <select class="form-select" id="maxrating">
+    <option value="99">Any</option>{% for r in range(3, 10) %}<option value="{{ r }}">≤ ★ {{ r }}</option>{% endfor %}</select></label>
+  <label>Sort <select class="form-select" id="sort">
+    <option value="size">Largest first</option><option value="sizeAsc">Smallest first</option>
+    <option value="rating">Lowest rated first</option><option value="added">Oldest added first</option>
+    <option value="year">Oldest release first</option><option value="title">Title</option></select></label>
+  <label class="list-only">Show <select class="form-select" id="show">
+    <option value="none">Undecided</option><option value="delete">Marked for deletion</option>
+    <option value="keep">Kept</option><option value="all">All</option></select></label>
+  <label class="list-only">Search <input class="form-input" id="q" type="search" oninput="selected.clear(); render()"></label>
+</div>
+
+<div class="marked" id="marked" hidden>
+  <span>🗑 <b id="marked-n"></b> marked for deletion · <span id="marked-size"></span></span>
+  <span style="flex:1"></span>
+  <button class="btn btn-ghost btn-sm" onclick="$('show').value='delete'; setView('list')">Review list</button>
+  <button class="btn btn-danger btn-sm" onclick="askDelete(items.filter(i => i.decision === 'delete'))">Delete all marked…</button>
+</div>
+
+<div id="swipe-view" class="deck-wrap" hidden>
+  <div class="muted" id="deck-count"></div>
+  <div class="deck" id="deck"></div>
+  <div class="deck-btns">
+    <button class="round del" onclick="swipeBtn('delete')" title="Mark for deletion (←)" aria-label="Mark for deletion">✕</button>
+    <button class="round small" onclick="undoLast()" title="Undo (Backspace)" aria-label="Undo">↶</button>
+    <button class="round keep" onclick="swipeBtn('keep')" title="Keep (→)" aria-label="Keep">✓</button>
+  </div>
+  <div class="muted" style="font-size:12px;">Swipe left to mark for deletion, right to keep. Nothing is deleted until you confirm.</div>
+</div>
+
+<div id="list-view" hidden>
+  <div class="row-head">
+    <input type="checkbox" id="all" aria-label="Select all shown"><span></span><span id="list-count"></span>
+    <span class="c-kind">Type</span><span class="c-rating">Rating</span><span>Size</span><span class="c-dec">Decision</span>
+  </div>
+  <div id="rows"></div>
+  <div class="bulk">
+    <span id="sel-n" class="muted"></span><span style="flex:1"></span>
+    <button class="btn btn-ghost btn-sm" onclick="bulk('keep')">✓ Keep</button>
+    <button class="btn btn-ghost btn-sm" onclick="bulk('delete')">✕ Mark delete</button>
+    <button class="btn btn-ghost btn-sm" onclick="bulk(null)">↺ Forget</button>
+    <button class="btn btn-danger btn-sm" onclick="askDelete(selItems())">🗑 Delete now…</button>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="del-modal">
+  <div class="modal">
+    <div class="modal-title" style="color:var(--danger)">Delete from disk</div>
+    <p id="del-text"></p>
+    <ul id="del-names" style="margin:12px 0 0 20px;font-size:13px;"></ul>
+    <label class="check-item" style="margin-top:14px;padding-left:0;"><input type="checkbox" id="del-exclude">
+      <span><span class="check-item-label">Add import list exclusion</span>
+      <div class="check-item-sub">Stops Radarr/Sonarr import lists from adding them back</div></span></label>
+    <div class="modal-footer">
+      <button class="btn btn-danger" id="del-go" onclick="doDelete()">Delete</button>
+      <button class="btn btn-ghost" onclick="$('del-modal').classList.add('hidden')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const fmtSize = n => { const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']; let i = 0; while (n >= 1024 && i < 5) { n /= 1024; i++; } return n.toFixed(i > 2 ? 1 : 0) + ' ' + u[i]; };
+const sum = list => list.reduce((a, i) => a + i.size, 0);
+const FIELDS = ['kind', 'genre', 'xgenre', 'rating', 'maxrating', 'sort', 'show', 'q'];
+const saved = JSON.parse(localStorage.getItem('erasarr-review') || '{}');
+let items = [], selected = new Set(), undoStack = [], pending = [];
+let view = saved.view || (matchMedia('(max-width: 768px)').matches ? 'swipe' : 'list');
+
+async function post(url, body) {
+  try {
+    const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    return await r.json();
+  } catch (e) { return {ok: false, error: e.message}; }
+}
+
+function filtered(undecidedOnly) {
+  const v = Object.fromEntries(FIELDS.map(f => [f, $(f).value]));
+  const show = undecidedOnly ? 'none' : v.show, q = v.q.toLowerCase();
+  const cmp = {
+    size: (a, b) => b.size - a.size, sizeAsc: (a, b) => a.size - b.size, rating: (a, b) => a.rating - b.rating,
+    added: (a, b) => a.added.localeCompare(b.added), year: (a, b) => (a.year || 9999) - (b.year || 9999),
+    title: (a, b) => a.title.localeCompare(b.title),
+  }[v.sort];
+  return items.filter(i => (!v.kind || i.kind === v.kind) && (!v.genre || i.genres.includes(v.genre))
+    && (!v.xgenre || !i.genres.includes(v.xgenre)) && i.rating >= +v.rating && i.rating <= +v.maxrating
+    && (show === 'all' || (show === 'none' ? !i.decision : i.decision === show))
+    && (undecidedOnly || !q || i.title.toLowerCase().includes(q))).sort(cmp);
+}
+
+function setView(v) { view = v; selected.clear(); render(); }
+
+function render() {
+  const st = {view}; FIELDS.forEach(f => st[f] = $(f).value);
+  localStorage.setItem('erasarr-review', JSON.stringify(st));
+  $('v-swipe').classList.toggle('on', view === 'swipe'); $('v-list').classList.toggle('on', view === 'list');
+  $('swipe-view').hidden = view !== 'swipe'; $('list-view').hidden = view !== 'list';
+  document.querySelectorAll('.list-only').forEach(e => e.hidden = view !== 'list');
+  const marked = items.filter(i => i.decision === 'delete');
+  $('marked').hidden = !marked.length;
+  $('marked-n').textContent = marked.length; $('marked-size').textContent = fmtSize(sum(marked));
+  view === 'swipe' ? renderDeck() : renderList();
+}
+
+/* ── Swipe ── */
+function card(i) {
+  return `<div class="swipe-card">${i.poster ? `<img src="${esc(i.poster)}" alt="">` : ''}
+    <div class="stamp keep">KEEP</div><div class="stamp del">DELETE</div>
+    <div class="info"><h3>${esc(i.title)} <span class="muted">${esc(i.year)}</span></h3>
+      <div class="meta"><span>${i.kind === 'movie' ? 'Movie' : 'TV Show'}</span><span>★ ${i.rating || '–'}</span><span>${fmtSize(i.size)}</span>
+        ${i.genres.slice(0, 3).map(g => `<span>${esc(g)}</span>`).join('')}</div>
+      <p>${esc(i.overview)}</p></div></div>`;
+}
+
+function renderDeck() {
+  const list = filtered(true), deck = $('deck');
+  $('deck-count').textContent = `${list.length} left to review`;
+  if (!list.length) { deck.innerHTML = `<div class="deck-empty">${items.length ? 'Nothing left to review with these filters 🎉' : 'No items'}</div>`; return; }
+  deck.innerHTML = list.slice(0, 2).reverse().map(card).join('');
+  drag(deck.lastElementChild, list[0]);
+}
+
+function drag(el, item) {
+  let x0 = null, dx = 0;
+  el.onpointerdown = e => { x0 = e.clientX; dx = 0; el.setPointerCapture(e.pointerId); el.style.transition = 'none'; };
+  el.onpointermove = e => {
+    if (x0 === null) return;
+    dx = e.clientX - x0;
+    el.style.transform = `translateX(${dx}px) rotate(${dx / 20}deg)`;
+    el.dataset.dir = dx > 40 ? 'keep' : dx < -40 ? 'delete' : '';
+  };
+  el.onpointerup = el.onpointercancel = () => {
+    if (x0 === null) return;
+    x0 = null; el.style.transition = '';
+    if (Math.abs(dx) > 100) fly(el, item, dx > 0 ? 'keep' : 'delete');
+    else { el.style.transform = ''; el.dataset.dir = ''; }
+  };
+}
+
+function fly(el, item, d) {
+  el.dataset.dir = d;
+  el.style.transform = `translateX(${d === 'keep' ? '' : '-'}120vw) rotate(${d === 'keep' ? 30 : -30}deg)`;
+  undoStack.push(item);
+  setTimeout(() => decide([item], d), 200);
+}
+
+function swipeBtn(d) {
+  const top = $('deck').lastElementChild, item = filtered(true)[0];
+  if (item && top.classList.contains('swipe-card')) fly(top, item, d);
+}
+
+function undoLast() { const i = undoStack.pop(); if (i) decide([i], null); }
+
+document.addEventListener('keydown', e => {
+  if (view !== 'swipe' || e.target.matches('input, select, textarea')) return;
+  if (e.key === 'ArrowLeft') swipeBtn('delete');
+  else if (e.key === 'ArrowRight') swipeBtn('keep');
+  else if (e.key === 'Backspace') { e.preventDefault(); undoLast(); }
+});
+
+/* ── Decisions + delete ── */
+async function decide(list, d) {
+  const prev = list.map(i => i.decision);
+  list.forEach(i => i.decision = d);
+  render();
+  const r = await post('/api/decisions', {decision: d, items: list.map(i => ({key: i.key, title: i.title}))});
+  if (!r.ok) { list.forEach((i, n) => i.decision = prev[n]); render(); alert('Saving failed: ' + (r.error || 'session expired?')); }
+}
+
+function selItems() { return items.filter(i => selected.has(i.key)); }
+function bulk(d) { const l = selItems(); if (l.length) { selected.clear(); decide(l, d); } }
+
+function askDelete(list) {
+  if (!list.length) return;
+  pending = list;
+  $('del-text').textContent = `${list.length} item(s), ${fmtSize(sum(list))}, will be removed from Radarr/Sonarr and their files deleted from disk. This cannot be undone.`;
+  $('del-names').innerHTML = list.slice(0, 10).map(i => `<li>${esc(i.title)} <span class="muted">${esc(i.year)}</span></li>`).join('')
+    + (list.length > 10 ? `<li class="muted">…and ${list.length - 10} more</li>` : '');
+  $('del-go').disabled = false;
+  $('del-modal').classList.remove('hidden');
+}
+
+async function doDelete() {
+  $('del-go').disabled = true;
+  const r = await post('/api/review/delete', {keys: pending.map(i => i.key), exclude: $('del-exclude').checked});
+  const gone = new Set(r.deleted || []);
+  items = items.filter(i => !gone.has(i.key));
+  gone.forEach(k => selected.delete(k));
+  $('del-modal').classList.add('hidden');
+  render();
+  if (!r.ok) alert('Some deletions failed:\n' + ((r.failed || []).map(f => `${f.key}: ${f.error}`).join('\n') || r.error));
+}
+
+/* ── List ── */
+function renderList() {
+  const list = filtered(false);
+  $('list-count').textContent = `${list.length} items · ${fmtSize(sum(list))}`;
+  $('rows').innerHTML = list.map(i => `<label class="row ${selected.has(i.key) ? 'sel' : ''} d-${i.decision}">
+      <input type="checkbox" data-key="${esc(i.key)}" ${selected.has(i.key) ? 'checked' : ''}>
+      ${i.poster ? `<img loading="lazy" src="${esc(i.poster)}" alt="">` : '<div class="noimg"></div>'}
+      <div class="t"><b>${esc(i.title)}</b> <span class="muted">${esc(i.year)}</span><div class="sub muted">${esc(i.genres.join(', '))}</div></div>
+      <span class="c-kind">${i.kind === 'movie' ? 'Movie' : 'Series'}</span><span class="c-rating">★ ${i.rating || '–'}</span>
+      <span>${fmtSize(i.size)}</span>
+      <span class="c-dec">${i.decision === 'delete' ? '<span class="badge badge-red">Delete</span>' : i.decision === 'keep' ? '<span class="badge badge-green">Keep</span>' : ''}</span>
+    </label>`).join('') || '<div class="muted" style="padding:30px;text-align:center;">Nothing matches these filters</div>';
+  $('all').checked = list.length > 0 && list.every(i => selected.has(i.key));
+  updateBulk();
+}
+
+function updateBulk() { const l = selItems(); $('sel-n').textContent = l.length ? `${l.length} selected · ${fmtSize(sum(l))}` : 'Select items'; }
+
+$('rows').onchange = e => {
+  const k = e.target.dataset.key;
+  e.target.checked ? selected.add(k) : selected.delete(k);
+  e.target.closest('.row').classList.toggle('sel', e.target.checked);
+  updateBulk();
+};
+$('all').onchange = e => { filtered(false).forEach(i => e.target.checked ? selected.add(i.key) : selected.delete(i.key)); renderList(); };
+
+async function load() {
+  $('status').textContent = 'Loading library from Radarr/Sonarr…';
+  try {
+    const d = await (await fetch('/api/library')).json();
+    items = d.items;
+    const genres = [...new Set(items.flatMap(i => i.genres))].sort();
+    ['genre', 'xgenre'].forEach(id => {
+      const sel = $(id), keep = sel.value || saved[id] || '';
+      sel.length = 1;
+      genres.forEach(g => sel.add(new Option(g, g)));
+      sel.value = genres.includes(keep) ? keep : '';
+    });
+    $('status').textContent = d.errors.length ? '⚠ ' + d.errors.join(' · ')
+      : items.length ? '' : 'No movies or shows with files found — enable a Radarr/Sonarr instance under Arr Apps.';
+  } catch (e) { $('status').textContent = '⚠ Could not load the library: ' + e.message; }
+  render();
+}
+
+FIELDS.forEach(f => { if (saved[f] !== undefined && !['genre', 'xgenre'].includes(f)) $(f).value = saved[f]; });
+load();
+</script>
+{% endblock %}

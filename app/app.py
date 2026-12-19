@@ -4,7 +4,12 @@ Erasarr - Flask Web Application
 """
 
 import os
+import base64
+import hmac
 import json
+import struct
+import time
+import urllib.parse
 import logging
 import secrets
 import sqlite3
@@ -32,7 +37,7 @@ logger = logging.getLogger("erasarr.web")
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 DB_FILE = os.path.join(DATA_DIR, "erasarr.db")
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
-APP_VERSION = "1.3.6"
+APP_VERSION = "2.0.0"
 
 os.makedirs(DATA_DIR, exist_ok=True)
 
@@ -90,6 +95,17 @@ def init_db():
                 password_hash TEXT NOT NULL,
                 must_change INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT DEFAULT (datetime('now'))
+            )
+        """)
+        if "totp_secret" not in [r[1] for r in conn.execute("PRAGMA table_info(users)")]:
+            conn.execute("ALTER TABLE users ADD COLUMN totp_secret TEXT")
+        # Library Review: keep/delete per item, key = "<movie|series>:<arr instance id>:<arr item id>"
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS decisions (
+                key TEXT PRIMARY KEY,
+                decision TEXT NOT NULL CHECK (decision IN ('keep', 'delete')),
+                title TEXT,
+                decided_at TEXT DEFAULT (datetime('now'))
             )
         """)
         conn.execute("""
@@ -183,6 +199,41 @@ def update_user_password(username: str, new_password: str, must_change: bool = F
             (generate_password_hash(new_password), 1 if must_change else 0, username)
         )
         conn.commit()
+
+def set_totp_secret(username: str, secret):
+    with get_db() as conn:
+        conn.execute("UPDATE users SET totp_secret = ? WHERE username = ?", (secret, username))
+        conn.commit()
+
+# ── TOTP (RFC 6238, SHA1 / 30 s / 6 digits — what every authenticator app does) ──
+def totp_code(secret: str, counter: int) -> str:
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+    h = hmac.new(key, struct.pack(">Q", counter), "sha1").digest()
+    o = h[-1] & 15
+    return f"{(int.from_bytes(h[o:o + 4], 'big') & 0x7FFFFFFF) % 1_000_000:06d}"
+
+# ponytail: in-memory state, fine for the single gunicorn worker (Dockerfile); a restart resets it
+_totp_last = {}  # username -> last accepted time step, so a code can't be replayed
+_fails = {}      # throttle key -> (failures, window start)
+
+def totp_verify(username: str, secret: str, code: str) -> bool:
+    code = code.replace(" ", "")
+    now = int(time.time()) // 30
+    for step in (now - 1, now, now + 1):  # ±30 s clock drift
+        if step > _totp_last.get(username, -1) and hmac.compare_digest(totp_code(secret, step), code):
+            _totp_last[username] = step
+            return True
+    return False
+
+def throttled(key: str, limit: int = 5, window: int = 300) -> bool:
+    n, start = _fails.get(key, (0, 0))
+    return n >= limit and time.time() - start < window
+
+def note_fail(key: str, window: int = 300):
+    n, start = _fails.get(key, (0, 0))
+    if time.time() - start >= window:
+        n, start = 0, time.time()
+    _fails[key] = (n + 1, start)
 
 def login_required(f):
     @wraps(f)
@@ -394,41 +445,95 @@ def register():
             return redirect(url_for("login"))
     return render_template("register.html")
 
+def _finish_login(user: dict):
+    session.clear()
+    session["logged_in"] = True
+    session["username"] = user["username"]
+    if user["must_change"]:
+        return redirect(url_for("change_password"))
+    return redirect(url_for("dashboard"))
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
         username = request.form.get("username", "")
         password = request.form.get("password", "")
+        if throttled("pw:" + username, limit=10):
+            flash("Too many failed attempts — wait 5 minutes", "error")
+            return render_template("login.html"), 429
         user = load_user(username)
         if user and check_password_hash(user["password_hash"], password):
-            session["logged_in"] = True
-            session["username"] = username
-            if user["must_change"]:
-                return redirect(url_for("change_password"))
-            return redirect(url_for("dashboard"))
+            if user.get("totp_secret"):
+                session.clear()
+                session["2fa_user"], session["2fa_at"] = username, time.time()
+                return redirect(url_for("login_2fa"))
+            return _finish_login(user)
+        note_fail("pw:" + username)
         flash("Invalid credentials", "error")
     return render_template("login.html")
+
+@app.route("/login/2fa", methods=["GET", "POST"])
+def login_2fa():
+    username = session.get("2fa_user")
+    if not username or time.time() - session.get("2fa_at", 0) > 300:
+        session.clear()
+        return redirect(url_for("login"))
+    if request.method == "POST":
+        user = load_user(username)
+        if throttled("2fa:" + username):  # server-side: the session cookie could be replayed to reset a counter in it
+            flash("Too many wrong codes — wait 5 minutes", "error")
+            return render_template("login_2fa.html"), 429
+        if user and user.get("totp_secret") and totp_verify(username, user["totp_secret"], request.form.get("code", "")):
+            return _finish_login(user)
+        note_fail("2fa:" + username)
+        flash("Invalid code", "error")
+    return render_template("login_2fa.html")
 
 @app.route("/logout")
 def logout():
     session.clear()
     return redirect(url_for("login"))
 
+@app.route("/account", methods=["GET", "POST"])
 @app.route("/change-password", methods=["GET", "POST"])
 @login_required
 def change_password():
+    username = session["username"]
+    user = load_user(username)
     if request.method == "POST":
-        new_pass = request.form.get("new_password", "")
-        confirm = request.form.get("confirm_password", "")
-        if len(new_pass) < 8:
-            flash("Password must be at least 8 characters", "error")
-        elif new_pass != confirm:
-            flash("Passwords do not match", "error")
-        else:
-            update_user_password(session["username"], new_pass)
-            flash("Password changed successfully", "success")
-            return redirect(url_for("dashboard"))
-    return render_template("change_password.html")
+        action = request.form.get("action")
+        pw_ok = check_password_hash(user["password_hash"], request.form.get("current_password", ""))
+        if action == "password":
+            new_pass = request.form.get("new_password", "")
+            if not pw_ok:
+                flash("Current password is wrong", "error")
+            elif len(new_pass) < 8:
+                flash("Password must be at least 8 characters", "error")
+            elif new_pass != request.form.get("confirm_password", ""):
+                flash("Passwords do not match", "error")
+            else:
+                update_user_password(username, new_pass)
+                flash("Password changed successfully", "success")
+        elif action == "2fa_enable" and session.get("2fa_setup"):
+            if totp_verify(username, session["2fa_setup"], request.form.get("code", "")):
+                set_totp_secret(username, session.pop("2fa_setup"))
+                flash("Two-factor authentication enabled", "success")
+            else:
+                flash("Invalid code — check your device's clock and try again", "error")
+        elif action == "2fa_disable":
+            if pw_ok and user.get("totp_secret") and totp_verify(username, user["totp_secret"], request.form.get("code", "")):
+                set_totp_secret(username, None)
+                flash("Two-factor authentication disabled", "success")
+            else:
+                flash("Wrong password or code", "error")
+        return redirect(url_for("change_password"))
+    if user.get("totp_secret"):
+        return render_template("account.html", enabled=True)
+    import segno  # only needed on this page
+    secret = session.setdefault("2fa_setup", base64.b32encode(secrets.token_bytes(20)).decode())
+    uri = f"otpauth://totp/Erasarr:{urllib.parse.quote(username)}?secret={secret}&issuer=Erasarr"
+    return render_template("account.html", enabled=False, setup_secret=secret,
+                           qr_svg=segno.make(uri, error="m").svg_inline(scale=4, border=1))
 
 
 # ─────────────────────────────────────────────
@@ -965,6 +1070,100 @@ def run_now():
     save_run_log(log)
     flash(f"Run complete ({'dry run' if dry_run else 'live'}). Check the log below.", "success")
     return redirect(url_for("dashboard"))
+
+# ─────────────────────────────────────────────
+#  Routes - Library Review (swipe / list keep-or-delete)
+# ─────────────────────────────────────────────
+
+ARR_KINDS = {"movie": ("radarr_instances", RadarrClient, "/movie"), "series": ("sonarr_instances", SonarrClient, "/series")}
+
+def _poster(images) -> str:
+    # remoteUrl (TMDB/TVDB) so the browser never needs the arr API key; local MediaCover would
+    return next((i["remoteUrl"] for i in images or [] if i.get("coverType") == "poster" and i.get("remoteUrl")), "")
+
+def load_library(cfg: dict):
+    """Everything on disk in the enabled Radarr/Sonarr instances, trimmed to what the review page shows."""
+    with get_db() as conn:
+        decided = dict(conn.execute("SELECT key, decision FROM decisions").fetchall())
+    items, errors = [], []
+    for kind, (cfg_key, client_cls, path) in ARR_KINDS.items():
+        for inst in cfg.get(cfg_key, []):
+            if not inst.get("enabled"):
+                continue
+            try:
+                data = client_cls(inst["address"], inst["api_key"])._get(path)
+            except Exception as e:
+                errors.append(f"{inst.get('name', kind)}: {e}")
+                continue
+            for m in data:
+                size = m.get("sizeOnDisk") or (m.get("statistics") or {}).get("sizeOnDisk") or 0
+                if not size:
+                    continue  # nothing on disk, nothing to clean up
+                r = m.get("ratings") or {}
+                rating = (r.get("imdb") or r.get("tmdb") or {}).get("value") if kind == "movie" else r.get("value")
+                key = f"{kind}:{inst['id']}:{m['id']}"
+                items.append({
+                    "key": key, "kind": kind, "title": m.get("title", ""), "year": m.get("year") or "",
+                    "genres": m.get("genres") or [], "rating": round(rating or 0, 1), "size": size,
+                    "poster": _poster(m.get("images")), "overview": (m.get("overview") or "")[:500],
+                    "added": m.get("added", ""), "instance": inst.get("name", ""), "decision": decided.get(key),
+                })
+    return items, errors
+
+@app.route("/review")
+@login_required
+def review():
+    return render_template("review.html")
+
+@app.route("/api/library")
+@login_required
+def api_library():
+    items, errors = load_library(load_config())
+    return jsonify({"items": items, "errors": errors})
+
+@app.route("/api/decisions", methods=["POST"])
+@login_required
+def api_decisions():
+    """{items: [{key, title}], decision: "keep" | "delete" | null (forget)}"""
+    data = request.get_json(silent=True) or {}
+    decision, items = data.get("decision"), data.get("items") or []
+    if decision not in ("keep", "delete", None):
+        return jsonify({"ok": False, "error": "bad decision"}), 400
+    with get_db() as conn:
+        for it in items:
+            if decision:
+                conn.execute("INSERT INTO decisions (key, decision, title) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE "
+                             "SET decision = excluded.decision, decided_at = datetime('now')",
+                             (str(it["key"]), decision, str(it.get("title", ""))))
+            else:
+                conn.execute("DELETE FROM decisions WHERE key = ?", (str(it["key"]),))
+        conn.commit()
+    return jsonify({"ok": True})
+
+@app.route("/api/review/delete", methods=["POST"])
+@login_required
+def api_review_delete():
+    """Delete items (and their files) from Radarr/Sonarr. {keys: [...], exclude: bool}"""
+    data = request.get_json(silent=True) or {}
+    cfg, exclude = load_config(), bool(data.get("exclude"))
+    deleted, failed = [], []
+    for key in data.get("keys") or []:
+        try:
+            kind, inst_id, item_id = str(key).split(":")
+            cfg_key, client_cls, _ = ARR_KINDS[kind]
+            inst = next(i for i in cfg.get(cfg_key, []) if i.get("id") == inst_id)
+            client = client_cls(inst["address"], inst["api_key"])
+            (client.delete_movie if kind == "movie" else client.delete_series)(int(item_id), exclude)
+        except Exception as e:
+            logger.warning(f"Library review: delete {key} failed: {e}")
+            failed.append({"key": key, "error": str(e) or type(e).__name__})
+            continue
+        logger.info(f"Library review: deleted {key} (files too{', import exclusion added' if exclude else ''})")
+        deleted.append(key)
+    with get_db() as conn:
+        conn.executemany("DELETE FROM decisions WHERE key = ?", [(k,) for k in deleted])
+        conn.commit()
+    return jsonify({"ok": not failed, "deleted": deleted, "failed": failed})
 
 @app.route("/health")
 def health():

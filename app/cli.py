@@ -5,6 +5,7 @@ Usage:
   python cli.py                  # Normal run
   python cli.py --dry-run        # Preview only, no changes
   python cli.py --data /path     # Custom data directory
+  python cli.py --disable-2fa admin   # Lost the authenticator device: turn 2FA off for that user
 """
 
 import argparse
@@ -30,6 +31,7 @@ def main():
     parser = argparse.ArgumentParser(description="Erasarr CLI")
     parser.add_argument("--dry-run", action="store_true", help="Preview actions without making changes")
     parser.add_argument("--data", default=DATA_DIR, help="Path to data directory")
+    parser.add_argument("--disable-2fa", metavar="USER", help="Turn off two-factor login for USER and exit")
     parser.add_argument("--state", default=None, help="Path to state.json (default: <data>/state.json)")
     args = parser.parse_args()
     # Resolve after parsing so --state follows a custom --data instead of the
@@ -37,6 +39,14 @@ def main():
     state_file = args.state or os.path.join(args.data, "state.json")
 
     db_file = os.path.join(args.data, "erasarr.db")
+    if args.disable_2fa:
+        if not os.path.exists(db_file):
+            sys.exit(f"ERROR: Database not found at {db_file}")
+        with sqlite3.connect(db_file) as conn:
+            n = conn.execute("UPDATE users SET totp_secret = NULL WHERE username = ?", (args.disable_2fa,)).rowcount
+        print(f"2FA disabled for {args.disable_2fa}" if n else f"ERROR: no user {args.disable_2fa}")
+        sys.exit(0 if n else 1)
+
     cfg = load_config_from_db(db_file)
     if cfg is None:
         print(f"ERROR: Database not found at {db_file}")
