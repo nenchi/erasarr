@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Actions — Erasarr{% endblock %}
 {% block page_title %}Actions{% endblock %}
 {% block page_sub %}Configure actions and schedule{% endblock %}
@@ -7,7 +8,7 @@
 <!-- Action Rules -->
 <div class="card">
   <div class="card-title" style="justify-content:space-between;align-items:center;">
-    <span>⚡ Actions</span>
+    <span style="display:flex;align-items:center;gap:8px;">{{ icon('settings') }} Actions</span>
     <button onclick="openRuleModal(null)" class="btn btn-sm btn-primary" style="margin-left:auto">+ Add Action</button>
   </div>
   <p style="color:var(--muted);font-size:13px;margin-bottom:16px;">
@@ -117,7 +118,7 @@
   </div>
   {% else %}
   <div style="text-align:center;padding:40px 20px;color:var(--muted);">
-    <div style="font-size:32px;margin-bottom:12px;">⚡</div>
+    <div style="margin-bottom:12px;">{{ icon('settings', 36) }}</div>
     <div style="font-size:14px;margin-bottom:8px;">No actions configured yet.</div>
     <div style="font-size:12px;margin-bottom:20px;">Add an action to define what happens when media is watched.</div>
     <button onclick="openRuleModal(null)" class="btn btn-primary">+ Add First Action</button>

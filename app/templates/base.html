@@ -475,20 +475,7 @@ function toast(msg, kind) {
 <div class="sidebar-backdrop" id="sidebar-backdrop" onclick="toggleSidebar()"></div>
 <aside class="sidebar">
   <nav class="sidebar-nav">
-    {# line icons, one style for the whole sidebar (stroke = text colour, accent when active) #}
-    {% macro icon(name) %}
-      {% set ICONS = {
-      'dashboard': '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
-      'review': '<rect x="7" y="3" width="10" height="16" rx="2"/><path d="M4 9l-2 3 2 3M20 9l2 3-2 3"/>',
-      'servers': '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4M10 8.5v5l4-2.5z"/>',
-      'arr': '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
-      'settings': '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
-      'change_password': '<path d="M12 3l8 3v6c0 5-3.4 8.2-8 9-4.6-.8-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
-      'export': '<path d="M12 4v11M7 10l5 5 5-5M4 20h16"/>',
-      'import': '<path d="M12 20V9M7 14l5-5 5 5M4 4h16"/>',
-    } %}
-      <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">{{ ICONS[name] | safe }}</svg>
-    {%- endmacro %}
+    {% from "_icons.html" import icon %}
     {% macro nav(endpoint, label) %}<a href="{{ url_for(endpoint) }}" class="nav-item {% if request.endpoint == endpoint %}active{% endif %}">{{ icon(endpoint) }} {{ label }}</a>{% endmacro %}
     {{ nav('dashboard', 'Dashboard') }}
     {{ nav('review', 'Library Review') }}

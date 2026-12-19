@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Dashboard — Erasarr{% endblock %}
 {% block page_title %}Dashboard{% endblock %}
 {% block page_sub %}Overview and recent runs{% endblock %}
@@ -197,7 +198,7 @@ function showRunOverlay(mode) {
 <!-- Action Rules accordion -->
 <div class="card">
   <div class="card-title" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
-    <span>◎ Action Rules</span>
+    <span style="display:flex;align-items:center;gap:8px;">{{ icon('settings') }} Action Rules</span>
     <div style="display:flex;align-items:center;gap:10px;margin-left:auto;">
       {% if cfg.get('action_rules') %}
         {% set enabled_count = cfg.action_rules | rejectattr('enabled', 'equalto', False) | list | length %}
