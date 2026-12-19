@@ -444,12 +444,30 @@ body.sidebar-collapsed .main { margin-left: 0; }
     {{ nav('settings', '◎', 'Actions') }}
     {{ nav('change_password', '🔒', 'Account & 2FA') }}
     <div class="nav-label">Backup</div>
-    <a href="/api/export-config" class="nav-item" title="Download config as JSON"><span class="nav-icon">⬇</span> Export Config</a>
+    <a href="/api/export-config" class="nav-item" onclick="exportConfig();return false;" title="Download config as JSON (optionally password-encrypted)"><span class="nav-icon">⬇</span> Export Config</a>
     <a href="#" class="nav-item" onclick="document.getElementById('import-file').click();return false;" title="Restore config from JSON"><span class="nav-icon">⬆</span> Import Config</a>
     <input type="file" id="import-file" accept=".json,application/json" style="display:none" onchange="importConfig(this)">
   </nav>
   <div class="sidebar-footer">v{{ app_version }}</div>
 </aside>
+<div class="modal-overlay hidden" id="pw-modal">
+  <div class="modal" style="width:min(420px,92vw);">
+    <div class="modal-title" id="pw-title"></div>
+    <p class="form-hint" id="pw-text" style="margin-bottom:14px;font-size:12px;"></p>
+    <form id="pw-form">
+      <div class="form-group"><label class="form-label">Password</label>
+        <input class="form-input" type="password" id="pw1" autocomplete="new-password"></div>
+      <div class="form-group" id="pw2-row"><label class="form-label">Repeat password</label>
+        <input class="form-input" type="password" id="pw2" autocomplete="new-password"></div>
+      <div class="flash flash-error" id="pw-err" hidden></div>
+      <div class="modal-footer" style="flex-wrap:wrap;">
+        <button class="btn btn-primary" type="submit" id="pw-ok"></button>
+        <button class="btn btn-ghost" type="button" id="pw-skip">Skip — no encryption</button>
+        <button class="btn btn-ghost" type="button" id="pw-cancel">Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
 {% endif %}
 <div class="main">
   {% if session.logged_in %}
@@ -488,13 +506,91 @@ function toggleSidebar() {
 }
 setThemeIcon();
 if (localStorage.getItem('erasarr-sidebar-collapsed') === 'true') document.body.classList.add('sidebar-collapsed');
-function importConfig(input) {
-  var file = input.files[0];
+/* ── Config export/import, optionally password-encrypted in the browser (Web Crypto: AES-256-GCM, PBKDF2-SHA256).
+   The server only ever sees plain JSON, as before; the password never leaves the browser. Web Crypto needs HTTPS/localhost. */
+const CFG_ITER = 600000;
+const toB64 = buf => { let s = ''; new Uint8Array(buf).forEach(b => s += String.fromCharCode(b)); return btoa(s); };
+const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function cfgKey(password, salt, iter) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter}, base,
+                                 {name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt']);
+}
+async function encryptConfig(text, password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({name: 'AES-GCM', iv}, await cfgKey(password, salt, CFG_ITER), new TextEncoder().encode(text));
+  return JSON.stringify({erasarr_encrypted: 1, cipher: 'AES-256-GCM', kdf: 'PBKDF2-SHA256', iterations: CFG_ITER,
+                         salt: toB64(salt), iv: toB64(iv), data: toB64(data)}, null, 2);
+}
+async function decryptConfig(enc, password) {  // throws on a wrong password (GCM tag check)
+  const key = await cfgKey(password, fromB64(enc.salt), enc.iterations);
+  return new TextDecoder().decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: fromB64(enc.iv)}, key, fromB64(enc.data)));
+}
+
+// resolves with the password, '' for Skip, null for Cancel
+function askPassword(o) {
+  const g = id => document.getElementById(id);
+  g('pw-title').textContent = o.title; g('pw-text').textContent = o.text; g('pw-ok').textContent = o.ok;
+  g('pw2-row').hidden = !o.confirm; g('pw-skip').hidden = !o.skip;
+  g('pw1').autocomplete = o.confirm ? 'new-password' : 'current-password';
+  g('pw1').value = g('pw2').value = '';
+  const err = m => { g('pw-err').hidden = !m; g('pw-err').textContent = m || ''; };
+  err(o.error);
+  g('pw-modal').classList.remove('hidden');
+  g('pw1').focus();
+  return new Promise(resolve => {
+    const done = v => { g('pw-modal').classList.add('hidden'); resolve(v); };
+    g('pw-cancel').onclick = () => done(null);
+    g('pw-skip').onclick = () => done('');
+    g('pw-form').onsubmit = e => {
+      e.preventDefault();
+      const p = g('pw1').value;
+      if (o.confirm && p.length < 8) return err('At least 8 characters' + (o.skip ? ', or Skip' : ''));
+      if (!p) return err('Enter the password');
+      if (o.confirm && p !== g('pw2').value) return err('Passwords do not match');
+      done(p);
+    };
+  });
+}
+
+async function exportConfig() {
+  const r = await fetch('/api/export-config');
+  if (!r.ok || !(r.headers.get('Content-Type') || '').includes('json')) return alert('Export failed (session expired?)');
+  let text = await r.text(), name = 'erasarr-config.json';
+  if (!window.crypto || !crypto.subtle) {
+    if (!confirm('Encryption needs Erasarr opened over HTTPS. Download the config unencrypted (it contains your API keys)?')) return;
+  } else {
+    const pw = await askPassword({title: 'Export config', ok: 'Encrypt & download', confirm: true, skip: true,
+      text: 'The file contains your Radarr/Sonarr/media server API keys. Protect it with a password? You need the same password to import it.'});
+    if (pw === null) return;
+    if (pw) { text = await encryptConfig(text, pw); name = 'erasarr-config.encrypted.json'; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type: 'application/json'}));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function importConfig(input) {
+  const file = input.files[0];
   if (!file) return;
-  var fd = new FormData();
-  fd.append('config_file', file);
   input.value = '';
-  fetch('/api/import-config', {method:'POST', body:fd})
+  let text = await file.text(), data;
+  try { data = JSON.parse(text); } catch (e) { return alert('Import failed: not a JSON file'); }
+  if (data && data.erasarr_encrypted) {
+    if (!window.crypto || !crypto.subtle) return alert('This file is encrypted. Open Erasarr over HTTPS to import it.');
+    let error = '';
+    for (;;) {
+      const pw = await askPassword({title: 'Encrypted config', ok: 'Decrypt & import', error,
+                                    text: 'This file was exported with a password. Enter it to import.'});
+      if (pw === null) return;
+      try { text = await decryptConfig(data, pw); break; } catch (e) { error = 'Wrong password'; }
+    }
+  }
+  const fd = new FormData();
+  fd.append('config_file', new Blob([text], {type: 'application/json'}), 'erasarr-config.json');
+  fetch('/api/import-config', {method: 'POST', body: fd})
     .then(function(r){return r.json();})
     .then(function(d){
       if (d.ok) { alert('Config imported successfully. The page will reload.'); location.reload(); }
