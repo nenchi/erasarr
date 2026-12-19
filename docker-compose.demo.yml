@@ -12,6 +12,7 @@ services:
       SECRET_KEY: demo-only-not-secret
   demo-arr:
     image: erasarr:2.0-dev           # same image, it has python
+    pull_policy: never               # built locally by the erasarr service, nothing to pull
     command: python /demo/demo_arr.py
     volumes: ["./tests/demo_arr.py:/demo/demo_arr.py:ro"]
     healthcheck: {disable: true}
