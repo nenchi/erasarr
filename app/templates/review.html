@@ -164,6 +164,8 @@
     <option value="0">Any</option>{% for r in range(4, 10) %}<option value="{{ r }}">★ {{ r }}+</option>{% endfor %}</select></label>
   <label>Max rating <select class="form-select" id="maxrating">
     <option value="99">Any</option>{% for r in range(3, 10) %}<option value="{{ r }}">≤ ★ {{ r }}</option>{% endfor %}</select></label>
+  <label>Year from <input class="form-input" id="yfrom" type="number" min="1900" max="2100" placeholder="Any"></label>
+  <label>Year to <input class="form-input" id="yto" type="number" min="1900" max="2100" placeholder="Any"></label>
   <label>Sort <select class="form-select" id="sort">
     <option value="size">Largest first</option><option value="sizeAsc">Smallest first</option>
     <option value="rating">Lowest rated first</option><option value="added">Oldest added first</option>
@@ -287,7 +289,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '
 const fmtSize = n => { const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']; let i = 0; while (n >= 1024 && i < 5) { n /= 1024; i++; } return n.toFixed(i > 2 ? 1 : 0) + ' ' + u[i]; };
 const KIND = {movie: 'Movie', series: 'Series', season: 'Season'};  // a lookup, not an inline object: two opening braces would be read by Jinja
 const sum = list => list.reduce((a, i) => a + i.size, 0);
-const FIELDS = ['source', 'folder', 'status', 'kind', 'genre', 'xgenre', 'rating', 'maxrating', 'sort', 'show', 'q'];
+const FIELDS = ['source', 'folder', 'status', 'kind', 'genre', 'xgenre', 'rating', 'maxrating', 'yfrom', 'yto', 'sort', 'show', 'q'];
 const saved = JSON.parse(localStorage.getItem('erasarr-review') || '{}');
 let items = [], selected = new Set(), pending = [], expanded = new Set();
 // big libraries: list/posters show one page; select-all and totals still cover the whole filtered list
@@ -306,6 +308,9 @@ async function post(url, body) {
   } catch (e) { return {ok: false, error: e.message}; }
 }
 
+// a season has no year of its own: its show's
+const yearOf = i => +(i.kind === 'season' ? items.find(p => p.key === i.parent)?.year : i.year) || 0;
+
 function filtered(undecidedOnly) {
   const v = Object.fromEntries(FIELDS.map(f => [f, $(f).value]));
   const show = undecidedOnly ? 'none' : v.show, q = v.q.toLowerCase();
@@ -319,6 +324,7 @@ function filtered(undecidedOnly) {
     && (!v.folder || i.folder === v.folder || (i.kind === 'season' && items.find(p => p.key === i.parent)?.folder === v.folder)) && (!v.kind || i.kind === v.kind || (i.kind === 'season' && v.kind === 'series')) && (!v.status || (i.kind === 'season' ? items.find(p => p.key === i.parent)?.status : i.status) === v.status)
     && (!v.genre || i.genres.includes(v.genre))
     && (!v.xgenre || !i.genres.includes(v.xgenre)) && i.rating >= +v.rating && i.rating <= +v.maxrating
+    && (!v.yfrom || yearOf(i) >= +v.yfrom) && (!v.yto || (yearOf(i) && yearOf(i) <= +v.yto))
     && (show === 'all' || (show === 'none' ? !i.decision : i.decision === show))
     && (undecidedOnly || !q || i.title.toLowerCase().includes(q))).sort(cmp);
 }
@@ -327,7 +333,7 @@ function setView(v) { view = v; selected.clear(); page = 0; render(); }
 
 function render() {
   const st = {view, perPage}; FIELDS.forEach(f => st[f] = $(f).value);
-  const active = ['source', 'folder', 'status', 'kind', 'genre', 'xgenre', 'q'].filter(f => $(f).value).length
+  const active = ['source', 'folder', 'status', 'kind', 'genre', 'xgenre', 'yfrom', 'yto', 'q'].filter(f => $(f).value).length
     + (+$('rating').value > 0) + (+$('maxrating').value < 99);
   $('filter-n').hidden = !active; $('filter-n').textContent = active;
   localStorage.setItem('erasarr-review', JSON.stringify(st));

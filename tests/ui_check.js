@@ -45,6 +45,9 @@ async function reviewChecks() {
   els.source.value = 'noarr'; assert.deepStrictEqual(keys(t.filtered(true)), ['media:s1:x'], 'source not in arr'); els.source.value = '';
   els.folder.value = '/movies/kids'; assert.deepStrictEqual(keys(t.filtered(true)), ['movie:r1:2'], 'folder'); els.folder.value = '';
   els.status.value = 'ended'; assert.deepStrictEqual(keys(t.filtered(true)), ['series:n1:5'], 'show status'); els.status.value = 'continuing'; assert.deepStrictEqual(keys(t.filtered(true)), [], 'status continuing: none'); els.status.value = '';
+  els.yfrom.value = '2016'; assert.deepStrictEqual(keys(t.filtered(true)), ['movie:r1:2', 'media:s1:x'], 'year from'); els.yfrom.value = '';
+  els.yto.value = '2015'; assert.deepStrictEqual(keys(t.filtered(true)), ['movie:r1:1', 'series:n1:5'], 'year to'); els.yto.value = '';
+  els.yfrom.value = '2015'; els.yto.value = '2019'; assert.deepStrictEqual(keys(t.filtered(true)), ['series:n1:5', 'media:s1:x'], 'year range'); els.yfrom.value = els.yto.value = '';
   els.kind.value = 'series'; assert.deepStrictEqual(keys(t.filtered(true)), ['series:n1:5'], 'type'); els.kind.value = '';
   assert.deepStrictEqual(els.folder.options, ['/media/home', '/movies', '/movies/kids', '/tv'], 'folder options');
 
