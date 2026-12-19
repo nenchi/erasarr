@@ -466,6 +466,8 @@ def register():
     return render_template("register.html")
 
 def _finish_login(user: dict):
+    for k in ("pw:", "2fa:"):  # logged in: earlier wrong tries no longer count toward a lockout
+        _fails.pop(k + user["username"], None)
     session.clear()
     session["logged_in"] = True
     session["username"] = user["username"]
