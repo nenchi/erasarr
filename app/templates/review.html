@@ -22,6 +22,7 @@
   background: rgba(240,80,80,.1); border: 1px solid rgba(240,80,80,.35); border-radius: 4px; }
 .marked b { color: var(--danger); }
 .muted { color: var(--muted); }
+#status a { color: var(--accent); }
 
 /* Swipe */
 .deck-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
@@ -507,8 +508,10 @@ async function load() {
       opts.forEach(g => sel.add(new Option(g, g)));
       sel.value = opts.includes(keep) ? keep : '';
     });
-    $('status').textContent = d.errors.length ? '⚠ ' + d.errors.join(' · ')
-      : items.length ? '' : 'No movies or shows with files found — enable a Radarr/Sonarr instance under Arr Apps.';
+    $('status').innerHTML = !d.sources
+      ? '⚠ No library connected yet. Add and enable Radarr/Sonarr under <a href="/arr">Arr Apps</a>, or Jellyfin/Emby under <a href="/servers">Media Servers</a>, then come back.'
+      : d.errors.length ? '⚠ Could not read: ' + esc(d.errors.join(' · '))
+      : items.length ? '' : 'Connected, but no movies or shows with files on disk were found.';
   } catch (e) { $('status').textContent = '⚠ Could not load the library: ' + e.message; }
   render();
 }

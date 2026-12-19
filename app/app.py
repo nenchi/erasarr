@@ -1169,8 +1169,10 @@ def review():
 @app.route("/api/library")
 @login_required
 def api_library():
-    items, errors = load_library(load_config())
-    return jsonify({"items": items, "errors": errors})
+    cfg = load_config()
+    items, errors = load_library(cfg)
+    sources = sum(1 for k in ("radarr_instances", "sonarr_instances", "media_servers") for i in cfg.get(k, []) if i.get("enabled"))
+    return jsonify({"items": items, "errors": errors, "sources": sources})
 
 @app.route("/api/decisions", methods=["POST"])
 @login_required
