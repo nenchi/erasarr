@@ -16,6 +16,10 @@
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
 .seg .btn { border-radius: 0; background: transparent; color: var(--muted); }
 .seg .btn.on { background: var(--accent); color: #fff; }
+.filter-box { margin-bottom: 4px; }
+.filter-box summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 6px 0 10px; list-style: none; user-select: none; }
+.filter-box summary::-webkit-details-marker { display: none; }
+.filter-box summary:hover { color: var(--text); }
 .filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; align-items: flex-end; }
 .filters label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); min-width: 130px; flex: 1 1 130px; max-width: 220px; }
 .marked { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 14px;
@@ -82,6 +86,9 @@
 .row input, .row-head input { width: 16px; height: 16px; accent-color: var(--accent); }
 @media (max-width: 768px) {
   .filters label { max-width: none; flex-basis: calc(50% - 5px); min-width: 0; }
+  /* card fits between header/toolbar and the buttons: whole deck visible without scrolling */
+  .deck { height: max(320px, calc(100dvh - 300px)); }
+  .deck-btns { gap: 28px; }
   .row, .row-head { grid-template-columns: 24px 40px minmax(0,1fr) 70px; gap: 10px; padding: 6px 8px; }
   .row.season { padding-left: 30px; grid-template-columns: 24px minmax(0,1fr) 70px; }
   .row .c-kind, .row .c-rating, .row .c-dec, .row-head .c-kind, .row-head .c-rating, .row-head .c-dec { display: none; }
@@ -92,6 +99,8 @@
 {% block content %}
 <div id="status" class="muted" style="margin-bottom:10px;"></div>
 
+<details class="filter-box" id="filter-box" open>
+<summary>⚲ Filters <span id="filter-n" class="badge badge-blue" hidden></span></summary>
 <div class="filters" onchange="selected.clear(); render()">
   <label>Type <select class="form-select" id="kind"><option value="">All</option><option value="movie">Movies</option><option value="series">TV Shows</option></select></label>
   <label>Source <select class="form-select" id="source"><option value="">All</option>
@@ -112,6 +121,7 @@
     <option value="keep">Kept</option><option value="all">All</option></select></label>
   <label class="list-only">Search <input class="form-input" id="q" type="search" oninput="selected.clear(); render()"></label>
 </div>
+</details>
 
 <div class="card" id="opts" hidden style="max-width:640px;">
   <div class="card-title">Delete options</div>
@@ -219,7 +229,10 @@ const saved = JSON.parse(localStorage.getItem('erasarr-review') || '{}');
 let items = [], selected = new Set(), undoStack = [], pending = [], expanded = new Set();
 // a show and one of its seasons both picked: the show covers the season
 const dedupe = list => { const keys = new Set(list.map(i => i.key)); return list.filter(i => !keys.has(i.parent)); };
-let view = saved.view || (matchMedia('(max-width: 768px)').matches ? 'swipe' : 'list');
+// phone or tablet (touch screen) → swipe first and filters folded away; desktop → list
+const MOBILE = matchMedia('(max-width: 768px), (pointer: coarse)').matches;
+let view = saved.view || (MOBILE ? 'swipe' : 'list');
+if (MOBILE) $('filter-box').open = false;
 
 async function post(url, body) {
   try {
@@ -248,6 +261,9 @@ function setView(v) { view = v; selected.clear(); render(); }
 
 function render() {
   const st = {view}; FIELDS.forEach(f => st[f] = $(f).value);
+  const active = ['source', 'folder', 'kind', 'genre', 'xgenre', 'q'].filter(f => $(f).value).length
+    + (+$('rating').value > 0) + (+$('maxrating').value < 99);
+  $('filter-n').hidden = !active; $('filter-n').textContent = active;
   localStorage.setItem('erasarr-review', JSON.stringify(st));
   $('v-swipe').classList.toggle('on', view === 'swipe'); $('v-list').classList.toggle('on', view === 'list');
   $('swipe-view').hidden = view !== 'swipe'; $('list-view').hidden = view !== 'list';
