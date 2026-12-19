@@ -34,7 +34,7 @@ if (/\{[{%#]/.test(js0)) { console.log('FAIL: Jinja syntax ({{ {% {#) inside the
 const assert = require('assert');
 async function reviewChecks() {
   eval(src.split('<script>')[1].split('</script>')[0] + `
-  ;globalThis.T = { filtered, swipeDelete, fly, dropDeleted, stats, get items() { return items; }, opts, askDelete, bulk, selected, cancel: () => cancelDelete && cancelDelete(), get confirmed() { return confirmed; } };`);
+  ;globalThis.T = { filtered, setView, swipeDelete, fly, dropDeleted, stats, get items() { return items; }, opts, askDelete, bulk, selected, cancel: () => cancelDelete && cancelDelete(), get confirmed() { return confirmed; } };`);
   await new Promise(r => setImmediate(r));
   const t = T, keys = l => l.map(i => i.key);
   assert.deepStrictEqual(keys(t.filtered(true)), ['movie:r1:1', 'series:n1:5', 'movie:r1:2', 'media:s1:x'], 'deck: undecided, largest first, no seasons');
@@ -47,6 +47,13 @@ async function reviewChecks() {
   els.status.value = 'ended'; assert.deepStrictEqual(keys(t.filtered(true)), ['series:n1:5'], 'show status'); els.status.value = 'continuing'; assert.deepStrictEqual(keys(t.filtered(true)), [], 'status continuing: none'); els.status.value = '';
   els.kind.value = 'series'; assert.deepStrictEqual(keys(t.filtered(true)), ['series:n1:5'], 'type'); els.kind.value = '';
   assert.deepStrictEqual(els.folder.options, ['/media/home', '/movies', '/movies/kids', '/tv'], 'folder options');
+
+  // poster views: tiles instead of rows, same items and checkboxes; back to list keeps rows
+  t.setView('large');
+  assert.strictEqual(els['list-view'].className, 'large', 'large poster view');
+  assert.strictEqual((els.rows.innerHTML.match(/class="tile /g) || []).length, t.filtered(false).length, 'one tile per item');
+  assert.ok(els.rows.innerHTML.includes('src="/api/poster/s1/x"') && els.rows.innerHTML.includes('data-key="series:n1:5"'), 'tile poster + checkbox key');
+  t.setView('list'); assert.ok(!els.rows.innerHTML.includes('class="tile ') && els.rows.innerHTML.includes('class="row '), 'list rows again');
 
   // swipe-delete the show in unmonitor mode: one call per season, then the show
   const show = t.items.find(i => i.key === 'series:n1:5');

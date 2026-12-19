@@ -7,6 +7,8 @@
 <div class="seg" role="tablist">
   <button class="btn btn-sm" id="v-swipe" onclick="setView('swipe')">⇆ Swipe</button>
   <button class="btn btn-sm" id="v-list" onclick="setView('list')">☰ List</button>
+  <button class="btn btn-sm" id="v-small" onclick="setView('small')" title="Small posters">▦ Posters</button>
+  <button class="btn btn-sm" id="v-large" onclick="setView('large')" title="Large posters">▣ Large</button>
 </div>
 <button class="btn btn-ghost btn-sm" onclick="$('opts').hidden = !$('opts').hidden" title="Delete options">⚙ Options</button>
 <button class="btn btn-ghost btn-sm" onclick="load()" title="Reload from Radarr/Sonarr">↻ Refresh</button>
@@ -77,6 +79,27 @@
 .round { width: 60px; height: 60px; border-radius: 50%; border: 2px solid; background: var(--surface); font-size: 24px; cursor: pointer; }
 .round.del { border-color: var(--danger); color: var(--danger); }
 .round.keep { border-color: var(--success); color: var(--success); }
+
+/* Posters (small / large), same selection and bulk bar as the list */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 14px; padding: 12px 0; }
+.large .tiles { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 18px; }
+.tile { position: relative; display: flex; flex-direction: column; cursor: pointer; border-radius: 4px; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--border); border-bottom: 3px solid var(--border); }
+.tile:hover { border-color: var(--accent); }
+.tile.sel { outline: 2px solid var(--accent); }
+.tile.d-delete { border-bottom-color: var(--danger); }
+.tile.d-keep { border-bottom-color: var(--success); }
+.tile img, .tile .noimg { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; background: var(--hover); display: block; }
+.tile input { position: absolute; top: 6px; left: 6px; width: 18px; height: 18px; z-index: 1; }
+.tile .tdec { position: absolute; top: 6px; right: 6px; }
+.tile .tt { padding: 6px 8px; font-size: 12px; line-height: 1.35; }
+.tile .tt b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.tile .more { margin-top: 4px; }
+.small .tile .more { display: none; }
+.small .row-head, .large .row-head { grid-template-columns: 24px 0 1fr; }
+.small .row-head > span:nth-child(n+4), .large .row-head > span:nth-child(n+4) { display: none; }
+@media (max-width: 768px) { .tiles { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+  .large .tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; } }
 
 /* List */
 .bulk { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
@@ -284,9 +307,10 @@ function render() {
     + (+$('rating').value > 0) + (+$('maxrating').value < 99);
   $('filter-n').hidden = !active; $('filter-n').textContent = active;
   localStorage.setItem('erasarr-review', JSON.stringify(st));
-  $('v-swipe').classList.toggle('on', view === 'swipe'); $('v-list').classList.toggle('on', view === 'list');
-  $('swipe-view').hidden = view !== 'swipe'; $('list-view').hidden = view !== 'list';
-  document.querySelectorAll('.list-only').forEach(e => e.hidden = view !== 'list');
+  ['swipe', 'list', 'small', 'large'].forEach(v => $('v-' + v).classList.toggle('on', view === v));
+  $('swipe-view').hidden = view !== 'swipe'; $('list-view').hidden = view === 'swipe';
+  $('list-view').className = view;  // 'list', or 'small'/'large' for posters
+  document.querySelectorAll('.list-only').forEach(e => e.hidden = view === 'swipe');
   const marked = dedupe(items.filter(i => i.decision === 'delete'));
   $('marked').hidden = !marked.length;
   $('marked-n').textContent = marked.length; $('marked-size').textContent = fmtSize(sum(marked));
@@ -568,7 +592,9 @@ function renderList() {
   if (loadingSince) { $('rows').innerHTML = loadingHtml(); $('list-count').textContent = ''; return; }
   const list = filtered(false);
   $('list-count').textContent = `${list.length} items · ${fmtSize(sum(list))}`;
-  $('rows').innerHTML = list.map(i => row(i) + (expanded.has(i.key) ? items.filter(s => s.parent === i.key).map(row).join('') : '')).join('')
+  $('rows').innerHTML = (view === 'list'
+    ? list.map(i => row(i) + (expanded.has(i.key) ? items.filter(s => s.parent === i.key).map(row).join('') : '')).join('')
+    : list.length ? `<div class="tiles">${list.map(tile).join('')}</div>` : '')
     || '<div class="muted" style="padding:30px;text-align:center;">Nothing matches these filters</div>';
   $('all').checked = list.length > 0 && list.every(i => selected.has(i.key));
   updateBulk();
@@ -591,12 +617,24 @@ function row(i) {
     </label>`;
 }
 
+// poster tile; a season (listed on its own under Marked/Kept) shows its show's poster
+function tile(i) {
+  const poster = i.poster || items.find(p => p.key === i.parent)?.poster;
+  return `<label class="tile ${selected.has(i.key) ? 'sel' : ''} d-${i.decision}" title="${esc(i.title)}">
+      <input type="checkbox" data-key="${esc(i.key)}" ${selected.has(i.key) ? 'checked' : ''}>
+      ${poster ? `<img loading="lazy" src="${esc(poster)}" alt="">` : '<div class="noimg"></div>'}
+      <span class="tdec">${i.decision === 'delete' ? '<span class="badge badge-red">Delete</span>' : i.decision === 'keep' ? '<span class="badge badge-green">Keep</span>' : ''}</span>
+      <div class="tt"><b>${esc(i.title)}</b><span class="muted">${esc([i.year, i.size ? fmtSize(i.size) : ''].filter(Boolean).join(' · '))}</span>
+        <div class="more">★ ${i.rating || '–'} ${statusBadge(i)}${i.noarr ? ` <span class="badge badge-warn">${noArr(i)}</span>` : ''}</div></div>
+    </label>`;
+}
+
 function updateBulk() { const l = selItems(); $('sel-n').textContent = l.length ? `${l.length} selected · ${fmtSize(sum(l))}` : 'Select items'; }
 
 $('rows').onchange = e => {
   const k = e.target.dataset.key;
   e.target.checked ? selected.add(k) : selected.delete(k);
-  e.target.closest('.row').classList.toggle('sel', e.target.checked);
+  e.target.closest('.row, .tile').classList.toggle('sel', e.target.checked);
   updateBulk();
 };
 $('all').onchange = e => { filtered(false).forEach(i => e.target.checked ? selected.add(i.key) : selected.delete(i.key)); renderList(); };
