@@ -1131,9 +1131,10 @@ def load_library(cfg: dict):
             errors.append(f"{server.get('name', 'media server')}: {e}")
             continue
         for m in data:
-            ids = {(k.lower(), str(v)) for k, v in (m.get("ProviderIds") or {}).items()}
+            ids = {(k.lower(), str(v)) for k, v in (m.get("ProviderIds") or {}).items() if v}
             if ids & known:
-                continue  # Radarr/Sonarr has it: listed above, deleted through them
+                continue  # Radarr/Sonarr has it, or an earlier media server listed it (shared media folder): once is enough
+            known |= ids
             kind = "movie" if m.get("Type") == "Movie" else "series"
             path = m.get("Path") or ""
             key = f"media:{server.get('id', '')}:{m['Id']}"

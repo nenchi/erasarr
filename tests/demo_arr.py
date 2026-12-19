@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Demo Radarr (:7878) + Sonarr (:8989) + Jellyfin (:8096) with sample movies and shows, for trying Library Review without a real library.
+"""Demo Radarr (:7878) + Sonarr (:8989) + Jellyfin (:8096) + Emby (:8097) with sample movies and shows, for trying Erasarr
+(Library Review and the automatic cleanup) without a real library.
+Jellyfin user "alice" and Emby user "bob" have watch history, so Dashboard → Dry Run / Run Now has something to do.
 Stdlib only, state in memory (restart = fresh library). Deletes and unmonitors really change the demo data.
 Posters are generated SVGs (data: URIs), so the browser needs no internet. API key: anything.
 
@@ -32,9 +34,16 @@ SHOWS = [  # title, year, genres, rating, seasons, episodes/season, GB/episode
     ("Dragon Riders Academy", 2017, ["Animation", "Fantasy", "Kids"], 7.0, 3, 20, 0.4), ("Planet Oceans", 2022, ["Documentary"], 8.9, 1, 6, 3.2),
 ]
 PALETTE = ["#e05252", "#4f9cf9", "#27c24c", "#ffa500", "#7c5cfc", "#13b5a5", "#d94f9b", "#8a6d3b"]
-# on the demo Jellyfin only, so Library Review lists them as "Not in Radarr/Sonarr"
-JELLYFIN_ONLY = [("Home Video 2019", "Movie", 2019, ["Documentary"], 3.2), ("Grandpa's Westerns", "Movie", 1965, ["Western"], 6.4),
-                 ("Cartoon Classics", "Series", 1990, ["Animation", "Kids"], 0)]
+# only on one media server, so Library Review lists them as "Not in Radarr/Sonarr"
+MEDIA_ONLY = {
+    "Jellyfin": [("Home Video 2019", "Movie", 2019, ["Documentary"], 3.2), ("Grandpa's Westerns", "Movie", 1965, ["Western"], 6.4),
+                 ("Cartoon Classics", "Series", 1990, ["Animation", "Kids"], 0)],
+    "Emby": [("Concert Recording", "Movie", 2018, ["Music"], 8.9), ("Old Sitcom", "Series", 1995, ["Comedy"], 0)],
+}
+# who watched what (long ago, so rules with a delay act too): movie ids, (show id, season, episodes)
+WATCHED = {"Jellyfin": ("alice", [1, 2, 6], [(1, 1, range(1, 6)), (6, 1, range(1, 11))]),
+           "Emby": ("bob", [3, 8], [(4, 1, range(1, 14))])}
+OLD = "2026-01-01T20:00:00Z"
 lock = threading.Lock()
 
 
@@ -70,18 +79,41 @@ for sid, (t, y, g, r, ns, ne, gb) in enumerate(SHOWS, 1):
         for e in range(1, ne + 1):
             eid = sid * 10000 + n * 100 + e
             episodes[eid] = {"id": eid, "seriesId": sid, "seasonNumber": n, "episodeNumber": e, "monitored": True,
-                             "hasFile": True, "episodeFileId": eid, "size": int(gb * GB)}
+                             "hasFile": True, "episodeFileId": eid, "size": int(gb * GB),
+                             "path": f"{series[sid]['path']}/Season {n}/{t} - S{n:02d}E{e:02d}.mkv"}
 
 
-jellyfin = {f"jf{n}": {"Id": f"jf{n}", "Name": t, "Type": typ, "ProductionYear": y, "Genres": g, "CommunityRating": 6.0,
-                       "ProviderIds": {"Imdb": f"tt{8000000 + n}"}, "Overview": overview(t, g), "DateCreated": "2015-01-01T00:00:00Z",
-                       "Path": f"/media/{'home/' + t + '/file.mkv' if typ == 'Movie' else 'tv-other/' + t}",
-                       "MediaSources": [{"Size": int(gb * GB)}] if gb else [], **({"Status": "Ended"} if typ == "Series" else {})}
-            for n, (t, typ, y, g, gb) in enumerate(JELLYFIN_ONLY)}
-# plus the arr movies/shows (matched by id → not listed twice)
-jellyfin.update({f"m{i}": {"Id": f"m{i}", "Name": m["title"], "Type": "Movie", "ProviderIds": {"Imdb": m["imdbId"]}} for i, m in movies.items()})
-jellyfin.update({f"s{i}": {"Id": f"s{i}", "Name": x["title"], "Type": "Series", "ProviderIds": {"Tvdb": str(x["tvdbId"])}}
-                 for i, x in series.items()})
+
+
+def media_library(app):
+    lib = {f"{app[:2].lower()}{n}": {
+        "Id": f"{app[:2].lower()}{n}", "Name": t, "Type": typ, "ProductionYear": y, "Genres": g, "CommunityRating": 6.0,
+        "ProviderIds": {"Imdb": f"tt{8000000 + n + (50 if app == 'Emby' else 0)}"}, "Overview": overview(t, g),
+        "DateCreated": "2015-01-01T00:00:00Z", "Path": f"/media/{'home/' + t + '/file.mkv' if typ == 'Movie' else 'tv-other/' + t}",
+        "MediaSources": [{"Size": int(gb * GB)}] if gb else [], **({"Status": "Ended"} if typ == "Series" else {})}
+        for n, (t, typ, y, g, gb) in enumerate(MEDIA_ONLY[app])}
+    # plus everything Radarr/Sonarr have (matched by id → not listed twice)
+    lib.update({f"m{i}": {"Id": f"m{i}", "Name": m["title"], "Type": "Movie", "ProviderIds": {"Imdb": m["imdbId"]}} for i, m in movies.items()})
+    lib.update({f"s{i}": {"Id": f"s{i}", "Name": x["title"], "Type": "Series", "ProviderIds": {"Tvdb": str(x["tvdbId"])}}
+                for i, x in series.items()})
+    return lib
+
+
+def watch_history(app):
+    _, movie_ids, shows = WATCHED[app]
+    played = {"Played": True, "LastPlayedDate": OLD}
+    out = [{"Id": f"wm{i}", "Type": "Movie", "Name": movies[i]["title"], "ProviderIds": {"Imdb": movies[i]["imdbId"]}, "UserData": played,
+            "Path": f"{movies[i]['path']}/{movies[i]['title']}.mkv"} for i in movie_ids if i in movies]
+    for sid, n, eps in shows:
+        out += [{"Id": f"we{sid}{n}{e}", "Type": "Episode", "Name": f"Episode {e}", "SeriesName": series[sid]["title"],
+                 "ParentIndexNumber": n, "IndexNumber": e, "SeriesProviderIds": {"Tvdb": str(series[sid]["tvdbId"])}, "ProviderIds": {},
+                 "UserData": played, "Path": episodes[sid * 10000 + n * 100 + e]["path"]}
+                for e in eps if sid in series and sid * 10000 + n * 100 + e in episodes]
+    return out
+
+
+libraries = {app: media_library(app) for app in MEDIA_ONLY}
+tags = {"Radarr": [], "Sonarr": []}
 
 
 def series_view(s):
@@ -120,26 +152,28 @@ class Handler(BaseHTTPRequestHandler):
         path, q = self.parts()
         m = re.fullmatch(r"/(\w+)/(\d+)", path)
         with lock:
-            if self.app == "Jellyfin":
+            if self.app in libraries:  # Jellyfin / Emby
+                lib, user = libraries[self.app], WATCHED[self.app][0]
                 if path == "/System/Ping":
-                    return self.reply("Jellyfin Server")
+                    return self.reply(f"{self.app} Server")
                 if path == "/System/Info":
-                    return self.reply({"ServerName": "demo-jellyfin"})
+                    return self.reply({"ServerName": f"demo-{self.app.lower()}"})
                 if path == "/Users":
-                    return self.reply([{"Id": "demo", "Name": "demo", "Policy": {}}])
-                if path.endswith("/Items") and ("userId" in q or path.startswith("/Users/")):
-                    return self.reply({"Items": [], "TotalRecordCount": 0})  # no watch history in the demo
+                    return self.reply([{"Id": user, "Name": user, "Policy": {"IsDisabled": False}}])
+                if path == f"/Users/{user}/Items" or (path == "/Items" and q.get("userId") == [user]):  # Jellyfin / Emby style
+                    items = watch_history(self.app)
+                    return self.reply({"Items": items, "TotalRecordCount": len(items)})
                 if path == "/Items":
-                    return self.reply({"Items": list(jellyfin.values()), "TotalRecordCount": len(jellyfin)})
+                    return self.reply({"Items": list(lib.values()), "TotalRecordCount": len(lib)})
                 m = re.fullmatch(r"/Items/(\w+)/Images/Primary", path)
-                if m and m[1] in jellyfin:
-                    svg = base64.b64decode(poster(jellyfin[m[1]]["Name"], 5)[0]["remoteUrl"].split(",")[1])
+                if m and m[1] in lib:
+                    svg = base64.b64decode(poster(lib[m[1]]["Name"], 5)[0]["remoteUrl"].split(",")[1])
                     return self.reply(svg, ctype="image/svg+xml")
                 return self.reply({"error": path}, 404)
             if path == "/system/status":
                 return self.reply({"appName": self.app, "version": "demo"})
             if path == "/tag":
-                return self.reply([])
+                return self.reply(tags[self.app])
             if self.app == "Radarr":
                 if path == "/movie":
                     return self.reply(list(movies.values()))
@@ -151,10 +185,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply([series_view(s) for s in series.values()])
                 if m and m[1] == "series" and int(m[2]) in series:
                     return self.reply(series_view(series[int(m[2])]))
+                if m and m[1] == "episode" and int(m[2]) in episodes:
+                    return self.reply(episodes[int(m[2])])
+                if m and m[1] == "episodefile":
+                    ep = next((e for e in episodes.values() if e["episodeFileId"] == int(m[2])), None)
+                    if ep:
+                        return self.reply({"id": ep["episodeFileId"], "seasonNumber": ep["seasonNumber"], "size": ep["size"], "path": ep["path"]})
                 if path == "/episode":
                     return self.reply([e for e in episodes.values() if e["seriesId"] == sid])
                 if path == "/episodefile":
-                    return self.reply([{"id": e["episodeFileId"], "seasonNumber": e["seasonNumber"], "size": e["size"]}
+                    return self.reply([{"id": e["episodeFileId"], "seasonNumber": e["seasonNumber"], "size": e["size"], "path": e["path"]}
                                        for e in episodes.values() if e["seriesId"] == sid and e["episodeFileId"]])
         self.reply({"error": path}, 404)
 
@@ -166,18 +206,28 @@ class Handler(BaseHTTPRequestHandler):
                 for eid in body["episodeIds"]:
                     episodes[eid]["monitored"] = body["monitored"]
                 return self.reply([], 202)
-            store = {"movie": movies, "series": series}.get(m and m[1])
+            store = {"movie": movies, "series": series, "episode": episodes}.get(m and m[1])
             if store is not None and int(m[2]) in store:
                 body.pop("statistics", None)
                 store[int(m[2])].update(body)
                 return self.reply(store[int(m[2])], 202)
         self.reply({"error": path}, 404)
 
+    def do_POST(self):
+        path, _ = self.parts()
+        body = self.body()
+        with lock:
+            if path == "/tag" and self.app in tags:
+                tag = {"id": len(tags[self.app]) + 1, "label": body.get("label", "")}
+                tags[self.app].append(tag)
+                return self.reply(tag, 201)
+        self.reply({"error": path}, 404)
+
     def do_DELETE(self):
         path, _ = self.parts()
-        if self.app == "Jellyfin":
+        if self.app in libraries:
             with lock:
-                jellyfin.pop(path.removeprefix("/Items/"), None)
+                libraries[self.app].pop(path.removeprefix("/Items/"), None)
             return self.reply({})
         m = re.fullmatch(r"/(\w+)/(\d+)", path)
         kind, i = (m[1], int(m[2])) if m else ("", 0)
@@ -207,6 +257,7 @@ def serve(app, port):
 if __name__ == "__main__":
     threading.Thread(target=serve, args=("Radarr", 7878), daemon=True).start()
     threading.Thread(target=serve, args=("Jellyfin", 8096), daemon=True).start()
-    print(f"demo Radarr :7878 ({len(movies)} movies), Sonarr :8989 ({len(series)} shows), "
-          f"Jellyfin :8096 ({len(JELLYFIN_ONLY)} items not in Radarr/Sonarr), any API key", flush=True)
+    threading.Thread(target=serve, args=("Emby", 8097), daemon=True).start()
+    print(f"demo Radarr :7878 ({len(movies)} movies), Sonarr :8989 ({len(series)} shows), Jellyfin :8096 (user alice), "
+          f"Emby :8097 (user bob) — any API key", flush=True)
     serve("Sonarr", 8989)

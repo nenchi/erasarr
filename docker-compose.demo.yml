@@ -1,7 +1,8 @@
 # Try v2 with a sample library (fake Radarr/Sonarr, nothing real is touched):
 #   docker compose -f docker-compose.demo.yml up --build -d
 #   ssh -L 5055:127.0.0.1:5055 <docker host>   → http://localhost:5055
-#   Register, then Arr Apps: Radarr http://demo-arr:7878, Sonarr http://demo-arr:8989, any API key → Library Review
+#   Register, then Arr Apps: Radarr http://demo-arr:7878, Sonarr http://demo-arr:8989; Media Servers: Jellyfin
+#   http://demo-arr:8096, Emby http://demo-arr:8097 — any API key. Library Review, or Dashboard → Dry Run (watch history)
 #   docker compose -f docker-compose.demo.yml down     (data is not kept)
 services:
   erasarr:
