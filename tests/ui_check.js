@@ -54,10 +54,10 @@ async function reviewChecks() {
   assert.strictEqual((els.rows.innerHTML.match(/class="tile /g) || []).length, t.filtered(false).length, 'one tile per item');
   assert.ok(els.rows.innerHTML.includes('src="/api/poster/s1/x"') && els.rows.innerHTML.includes('data-key="series:n1:5"'), 'tile poster + checkbox key');
   t.setView('list'); assert.ok(!els.rows.innerHTML.includes('class="tile ') && els.rows.innerHTML.includes('class="row '), 'list rows again');
-  // delete options: exclusion row only for "remove", toolbar button names the mode
-  assert.ok(els['exclude-row'].hidden && els['opts-sum'].textContent === 'Files + unmonitor', 'options: default mode shown, no exclusion row');
+  // delete options: exclusion row only for "remove", Options tooltip names the mode
+  assert.ok(els['exclude-row'].hidden && els['opts-btn'].title.endsWith('delete files + unmonitor'), 'options: default mode shown, no exclusion row');
   mk('mode-remove').checked = true; mk('del-exclude').checked = true; t.saveOpts();
-  assert.ok(!els['exclude-row'].hidden && els['opts-sum'].textContent === 'Remove + exclude' && t.opts.mode === 'remove' && t.opts.exclude, 'options: remove + exclude');
+  assert.ok(!els['exclude-row'].hidden && els['opts-btn'].title.endsWith('+ import list exclusion') && t.opts.mode === 'remove' && t.opts.exclude, 'options: remove + exclude');
   els['mode-remove'].checked = false; els['del-exclude'].checked = false; t.saveOpts();
   assert.ok(els['exclude-row'].hidden && t.opts.mode === 'unmonitor', 'options: back to default');
   // pages: N per page, page controls, last page clamps after the list shrinks

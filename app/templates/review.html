@@ -10,7 +10,7 @@
   <button class="btn btn-sm" id="v-small" onclick="setView('small')" title="Small posters">▦ Posters</button>
   <button class="btn btn-sm" id="v-large" onclick="setView('large')" title="Large posters">▣ Large</button>
 </div>
-<button class="btn btn-ghost btn-sm" onclick="$('opts').classList.remove('hidden')" title="Delete options">⚙ <span id="opts-sum">Options</span></button>
+<button class="btn btn-ghost btn-sm" id="opts-btn" onclick="$('opts').classList.remove('hidden')" title="Delete options">⚙ Options</button>
 <button class="btn btn-ghost btn-sm" onclick="load()" title="Reload from Radarr/Sonarr">↻ Refresh</button>
 {% endblock %}
 {% block extra_head %}
@@ -552,10 +552,10 @@ function saveOpts() {
 opts.countdown ??= true;  // older saved options had no such key: countdown on
 $('mode-' + opts.mode).checked = true; $('del-exclude').checked = opts.exclude; $('opt-confirm').checked = opts.confirm;
 $('opt-countdown').checked = opts.countdown;
-// the exclusion only exists for "remove"; the toolbar button names the current mode
+// the exclusion only exists for "remove"; the Options button's tooltip names the current mode
 function showOpts() {
   $('exclude-row').hidden = opts.mode !== 'remove';
-  $('opts-sum').textContent = opts.mode === 'remove' ? (opts.exclude ? 'Remove + exclude' : 'Remove from arr') : 'Files + unmonitor';
+  $('opts-btn').title = 'Delete options — now: ' + (opts.mode === 'remove' ? 'remove from Radarr/Sonarr' + (opts.exclude ? ' + import list exclusion' : '') : 'delete files + unmonitor');
 }
 function closeOpts() { $('opts').classList.add('hidden'); }
 showOpts();
