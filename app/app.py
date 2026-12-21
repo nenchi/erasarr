@@ -1404,7 +1404,7 @@ def load_library(cfg: dict):
                            for s in m.get("seasons") or [] if (st := s.get("statistics") or {}).get("sizeOnDisk")]
                 item_ids.append((len(items), ids))
                 items.append({
-                    "episodes": (m.get("statistics") or {}).get("episodeFileCount", 0) if kind == "series" else 0,
+                    "episodes": sum(sn["files"] for sn in seasons if sn["n"]),  # show total: specials left out, they're their own row
                     "key": key, "kind": kind, "title": m.get("title", ""), "year": m.get("year") or "",
                     "genres": m.get("genres") or [], "rating": round(rating or 0, 1), "size": size,
                     "poster": _poster(m.get("images")), "overview": (m.get("overview") or "")[:500],
@@ -1466,7 +1466,8 @@ def load_library(cfg: dict):
         for i in ids:
             for user, eps in seen.get(i, {}).items():
                 by_user.setdefault(user, set()).update(eps)
-        items[n]["watched"] = {user: len(eps) for user, eps in sorted(by_user.items())}
+        # a show: regular episodes only (a watched special doesn't bring S1–Sx closer to done); a movie: {"movie"}
+        items[n]["watched"] = {u: c for u, e in sorted(by_user.items()) if (c := sum(1 for x in e if x == "movie" or x[0]))}
         for sn in items[n]["seasons"]:  # per season: episodes of that season each user played
             sn["watched"] = {u: c for u, e in sorted(by_user.items()) if (c := sum(1 for x in e if x[0] == sn["n"]))}
     return items, errors, sorted(users, key=str.lower)
