@@ -245,10 +245,6 @@ push the tag. A push that changes `APP_VERSION` itself makes no automatic releas
 Release for the tag (a tag alone makes none). Changes to docs or code only (no base image or requirements change)
 make no release.
 
-**Try a PR on a real install before merging:** Actions → *Test, build and publish Docker image* → *Run workflow* →
-pick the PR's branch. After the tests it publishes only `ghcr.io/nenchi/erasarr:<branch>`: no `latest`, no version
-tag, no release.
-
 ---
 
 ## Reverse Proxy (Nginx example)
