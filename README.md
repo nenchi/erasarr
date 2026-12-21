@@ -240,10 +240,11 @@ for each update and the test runs on it. **Minor and patch updates of the pip pa
 **automatic patch release** (1.1.3 → 1.1.4) with notes like "Bump flask 3.1.3 → 3.2.0". **Major updates** and a new
 **Python minor** version (3.14 → 3.15) stay a PR to merge by hand.
 
-**Manual release:** bump `APP_VERSION` in `app/app.py`, commit, tag `vX.Y.Z` (CI checks that the tag matches) and
-push the tag. A push that changes `APP_VERSION` itself makes no automatic release, even if requirements changed too. Then create the GitHub
-Release for the tag (a tag alone makes none). Changes to docs or code only (no base image or requirements change)
-make no release.
+**Manual release:** bump `APP_VERSION` in `app/app.py` and merge it. Then create the git tag `vX.Y.Z` (e.g. `v2.2.0`,
+must match `APP_VERSION`, CI checks it) and push it: CI builds and publishes the `X.Y.Z` image. Then create the GitHub
+Release for that tag by hand (pushing the tag alone makes no Release page). A merge that changes `APP_VERSION` makes no
+automatic release, even if requirements changed too. Changes to docs or code only (no base image or requirements
+change) make no release.
 
 ---
 
