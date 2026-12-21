@@ -139,9 +139,10 @@ async function reviewChecks() {
   // Options → Reset all decisions: every decided item (seasons too) back to undecided, one request
   global.confirm = () => true;
   t.items.length = 0;
-  t.items.push({ key: 'movie:z:1', kind: 'movie', title: 'Z1', genres: [], size: 1, decision: 'keep' },
-               { key: 'series:z:2:s1', parent: 'series:z:2', kind: 'season', title: 'Z2 — Season 1', genres: [], size: 1, decision: 'delete' },
+  t.items.push({ key: 'movie:z:1', kind: 'movie', title: 'Z1', genres: [], rating: 5, size: 1, added: '', decision: 'keep' },
+               { key: 'series:z:2:s1', parent: 'series:z:2', kind: 'season', title: 'Z2 — Season 1', genres: [], rating: 5, size: 1, added: '', decision: 'delete' },
                { key: 'movie:z:3', kind: 'movie', title: 'Z3', genres: [], size: 1 });
+  mk('show').value = 'decided'; assert.deepStrictEqual(keys(t.filtered(false)).sort(), ['movie:z:1', 'series:z:2:s1'], 'show decided: kept + marked, seasons too'); mk('show').value = 'none';
   const nr = posts.length; await t.resetDecisions();
   assert.ok(t.items.every(i => !i.decision) && posts.length === nr + 1 && posts.at(-1)[1].decision === null
     && posts.at(-1)[1].items.length === 2, 'reset all decisions');
