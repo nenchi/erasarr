@@ -98,6 +98,7 @@
   background: var(--surface); border: 1px solid var(--border); border-bottom: 3px solid var(--border); }
 .tile:hover { border-color: var(--accent); }
 .tile.sel { outline: 2px solid var(--accent); }
+.tile.stile { border-style: dashed; opacity: .92; }  /* a season, opened from its show */
 .tile.d-delete { border-bottom-color: var(--danger); }
 .tile.d-keep { border-bottom-color: var(--success); }
 .tile img, .tile .noimg { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; background: var(--hover); display: block; }
@@ -707,7 +708,7 @@ function renderList() {
   const shown = list.slice(page * perPage, (page + 1) * perPage);
   $('rows').innerHTML = (view === 'list'
     ? shown.map(i => row(i) + (expanded.has(i.key) ? items.filter(s => s.parent === i.key).map(row).join('') : '')).join('')
-    : list.length ? `<div class="tiles">${shown.map(tile).join('')}</div>` : '')
+    : list.length ? `<div class="tiles">${shown.map(i => tile(i) + (expanded.has(i.key) ? items.filter(s => s.parent === i.key).map(tile).join('') : '')).join('')}</div>` : '')
     || '<div class="muted" style="padding:30px;text-align:center;">Nothing matches these filters</div>';
   const go = (p, label, title, off) => `<button class="btn btn-ghost btn-sm" title="${title}" ${off ? 'disabled' : `onclick="page = ${p}; renderList(); $('list-view').scrollIntoView()"`}>${label}</button>`;
   $('pager').innerHTML = `${go(0, '⏮', 'First page', page === 0)}${go(page - 1, '‹', 'Previous page', page === 0)}
@@ -738,12 +739,14 @@ function row(i) {
 // poster tile; a season (listed on its own under Marked/Kept) shows its show's poster
 function tile(i) {
   const poster = i.poster || items.find(p => p.key === i.parent)?.poster;
-  return `<label class="tile ${selected.has(i.key) ? 'sel' : ''} d-${i.decision}" title="${esc(i.title)}">
+  const nSeasons = i.kind === 'series' ? items.filter(s => s.parent === i.key).length : 0;
+  return `<label class="tile ${i.kind === 'season' && expanded.has(i.parent) ? 'stile' : ''} ${selected.has(i.key) ? 'sel' : ''} d-${i.decision}" title="${esc(i.title)}">
       <input type="checkbox" data-key="${esc(i.key)}" ${selected.has(i.key) ? 'checked' : ''}>
       <div class="pimg">${poster ? `<img loading="lazy" src="${esc(poster)}" alt="">` : '<div class="noimg"></div>'}
         ${i.quality ? `<span class="tq">${esc(i.quality)}</span>` : ''}<span class="tw">${watchBadge(i)}</span></div>
       <span class="tdec">${i.decision === 'delete' ? '<span class="badge badge-red">Delete</span>' : i.decision === 'keep' ? '<span class="badge badge-green">Keep</span>' : ''}</span>
       <div class="tt"><b>${esc(i.title)}</b><span class="muted">${esc([i.year, i.size ? fmtSize(i.size) : ''].filter(Boolean).join(' · '))}</span>
+        ${nSeasons ? `<button class="exp" style="margin:4px 0 0;display:block;" onclick="toggleSeasons(event, '${esc(i.key)}')">${expanded.has(i.key) ? '▾' : '▸'} ${nSeasons} season${nSeasons > 1 ? 's' : ''}</button>` : ''}
         <div class="more">★ ${i.rating || '–'} ${statusBadge(i)}${i.noarr ? ` <span class="badge badge-warn">${noArr(i)}</span>` : ''}</div></div>
     </label>`;
 }
