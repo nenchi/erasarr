@@ -153,7 +153,7 @@ class FakeJellyfin(Fake):
         if self.route == "/Items":  # whole library (Library Review): one movie Radarr doesn't have, one it has
             lib = [{"Id": "x1", "Name": "Home Video", "Type": "Movie", "ProviderIds": {"Imdb": "tt7777777"}, "Path": "/media/home/Home Video/v.mkv",
                     "MediaSources": [{"Size": 3_000_000, "MediaStreams": [{"Type": "Audio"}, {"Type": "Video", "Width": 3840}]}]},
-                   {"Id": "m1", "Name": "The Matrix", "Type": "Movie", "ProviderIds": {"Imdb": "tt0133093"}}]
+                   {"Id": "m1", "Name": "The Matrix", "Type": "Movie", "ProviderIds": {"Imdb": "tt0133093"}, "CommunityRating": 7.9}]
             return self.reply(200, {"Items": lib, "TotalRecordCount": len(lib)})
         if self.route == "/Items/x1/Images/Primary":
             return self.reply(200, b"<svg/>")
@@ -678,6 +678,13 @@ def review():
     ok(lib["movie:r1:1"]["quality"] == "Bluray-1080p" and lib["media:s1:x1"]["quality"] == "2160p"
        and lib["series:n1:1"]["quality"] == "", "library: quality (Radarr file, media server resolution, none for shows)")
     ok(lib["movie:r1:1"]["rating"] == 8.5 and lib["series:n1:1"]["genres"] == ["Animation"], "library: rating + genres")
+    # new film: Radarr's IMDb rating is 0 (no votes yet) → TMDB; no Radarr rating at all → the media server's
+    saved = radarr_movies[1]["ratings"], radarr_movies[2]["ratings"]
+    radarr_movies[2]["ratings"] = {"imdb": {"value": 0, "votes": 0}, "tmdb": {"value": 6.6, "votes": 12}}
+    radarr_movies[1]["ratings"] = {}
+    rated = {i["key"]: i["rating"] for i in json.loads(call("/api/library")[1])["items"]}
+    radarr_movies[1]["ratings"], radarr_movies[2]["ratings"] = saved
+    ok(rated["movie:r1:2"] == 6.6 and rated["movie:r1:1"] == 7.9, "library: rating IMDb 0 → TMDB, none in Radarr → Jellyfin's")
     item = lambda k: {"key": k, "title": lib[k]["title"]}
     ok(json.loads(call("/api/decisions", json_body={"decision": "delete", "items": [item("movie:r1:2")]})[1])["ok"], "mark for deletion")
     call("/api/decisions", json_body={"decision": "keep", "items": [item("movie:r1:1")]})
