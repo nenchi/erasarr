@@ -245,6 +245,10 @@ push the tag. A push that changes `APP_VERSION` itself makes no automatic releas
 Release for the tag (a tag alone makes none). Changes to docs or code only (no base image or requirements change)
 make no release.
 
+**Try a PR on a real install before merging:** Actions → *Test, build and publish Docker image* → *Run workflow* →
+pick the PR's branch. After the tests it publishes only `ghcr.io/nenchi/erasarr:<branch>`: no `latest`, no version
+tag, no release.
+
 ---
 
 ## Reverse Proxy (Nginx example)
@@ -278,6 +282,13 @@ Add SSL via Let's Encrypt / Certbot.
 - Check the delay — items may be in "Pending" status
 - Try a Dry Run first to see what would happen
 
+**2FA code refused?**
+- Codes up to 60 s early or late are accepted. The error message says why a code failed:
+  - *"that is the code from 150 s ago: set your device's clock to automatic"*: the phone's clock is off
+  - *"not a code for this account"*: the code comes from another authenticator entry (an old setup, another Erasarr).
+    Entries are named `Erasarr (<address>)` since 2.2.0. Run `--disable-2fa` (below) and set 2FA up again
+- No time to fix it now: log in with a passkey, or use *Use a passkey instead* on the 2FA page
+
 **Lost your 2FA device?**
 - `docker exec erasarr python cli.py --data /data --disable-2fa <user>`, then log in with your password
 
@@ -288,6 +299,10 @@ Add SSL via Let's Encrypt / Certbot.
 - The proxy must send `X-Forwarded-Proto` (Traefik, Caddy and nginx proxy manager do) and use HTTPS: browsers allow passkeys only there (or on `localhost`)
 - A passkey works only on the address it was added on: using Erasarr at two addresses means one passkey per address
 - Single sign-on: create an OAuth2/OpenID client (confidential) at your provider with the redirect URL shown under *Account & 2FA* (`https://<your address>/login/sso/callback`), enter issuer URL, client ID and secret, then *Link* your account once. Erasarr's 2FA is not asked on that path: the provider does its own
+- Authentik example: *Applications → Providers → Create → OAuth2/OpenID Provider*, client type *Confidential*,
+  redirect URIs (strict) `https://<your address>/login/sso/callback` for each address, then an application using it.
+  Issuer URL in Erasarr: `https://<authentik>/application/o/<application slug>/`. Users are matched by the provider's
+  `sub`, not by name: link once from *Account & 2FA* while logged in
 
 **Want to reprocess something?**
 - Clear state from the Dashboard (resets all tracking)
