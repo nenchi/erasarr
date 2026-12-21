@@ -4,7 +4,8 @@ Erasarr - Flask Web Application
 """
 
 import os
-import ctypes
+import multiprocessing
+import tempfile
 import base64
 import hashlib
 import re
@@ -21,7 +22,7 @@ from functools import wraps
 
 from flask import (
     Flask, render_template, request, redirect, url_for,
-    session, flash, jsonify
+    session, flash, jsonify, send_file
 )
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -42,7 +43,7 @@ logger = logging.getLogger("erasarr.web")
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 DB_FILE = os.path.join(DATA_DIR, "erasarr.db")
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
-APP_VERSION = "2.3.1"
+APP_VERSION = "2.3.2"
 
 os.makedirs(DATA_DIR, exist_ok=True)
 
@@ -1495,22 +1496,52 @@ def api_poster(server_id, item_id):
 def review():
     return render_template("review.html")
 
-# A library load (thousands of items, one request per media server user) leaves the process ~150 MB bigger: Python frees
-# the memory but glibc keeps it. malloc_trim hands it back to the system once the response is sent. Not glibc (musl): no-op.
-try:
-    _malloc_trim = ctypes.CDLL("libc.so.6").malloc_trim
-except (OSError, AttributeError):
-    _malloc_trim = lambda pad: 0
+def _library_file(cfg: dict) -> str:
+    """The library as a JSON file in DATA_DIR (runs in the child): the web process streams it, never holds it."""
+    items, errors, users = load_library(cfg)
+    sources = sum(1 for k in ("radarr_instances", "sonarr_instances", "media_servers") for i in cfg.get(k, []) if i.get("enabled"))
+    fd, path = tempfile.mkstemp(prefix=".library-", suffix=".json", dir=DATA_DIR)
+    with os.fdopen(fd, "w") as f:
+        json.dump({"items": items, "errors": errors, "sources": sources, "users": users}, f)
+    return path
+
+def _in_child(fn, *args):
+    """Run fn in a forked child process and return its result. A library load is thousands of small objects: freed,
+    they stay in the process (2.3.0 measured ~130 MB after a load vs ~80 MB idle; malloc_trim did not help). In a child
+    they vanish when it exits. Results come back pickled through a pipe: keep them small (a file path, not the data).
+    fork, not spawn: importing this module starts the scheduler. The child has only this thread, so no jobs run there."""
+    ctx = multiprocessing.get_context("fork")
+    recv, send = ctx.Pipe(duplex=False)
+    def run():
+        try:
+            send.send((True, fn(*args)))
+        except Exception as e:
+            send.send((False, f"{type(e).__name__}: {e}"))
+    proc = ctx.Process(target=run, daemon=True)
+    proc.start()
+    send.close()
+    try:
+        ok, result = recv.recv()  # before join: a big result would block the child on a full pipe
+    except EOFError:
+        ok, result = False, f"library process ended unexpectedly (exit code {proc.exitcode})"
+    finally:
+        recv.close()
+        proc.join()
+    if not ok:
+        raise RuntimeError(result)
+    return result
 
 @app.route("/api/library")
 @login_required
 def api_library():
-    cfg = load_config()
-    items, errors, users = load_library(cfg)
-    sources = sum(1 for k in ("radarr_instances", "sonarr_instances", "media_servers") for i in cfg.get(k, []) if i.get("enabled"))
-    resp = jsonify({"items": items, "errors": errors, "sources": sources, "users": users})
-    resp.call_on_close(lambda: _malloc_trim(0))
-    return resp
+    try:
+        path = _in_child(_library_file, load_config())
+    except RuntimeError as e:
+        logger.error("Library Review: %s", e)
+        return jsonify({"items": [], "errors": [str(e)], "sources": 1, "users": []})
+    f = open(path, "rb")
+    os.unlink(path)  # gone from disk now; the open file stays readable until the response is sent
+    return send_file(f, mimetype="application/json", max_age=0)
 
 @app.route("/api/decisions", methods=["POST"])
 @login_required
