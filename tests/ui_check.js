@@ -41,7 +41,7 @@ async function reviewChecks() {
   els.genre.value = 'Animation'; assert.deepStrictEqual(keys(t.filtered(true)), ['movie:r1:2'], 'genre'); els.genre.value = '';
   els.xgenre.value = 'Animation'; assert.ok(!keys(t.filtered(true)).includes('movie:r1:2'), 'exclude genre'); els.xgenre.value = '';
   els.rating.value = '6'; assert.deepStrictEqual(keys(t.filtered(true)), ['series:n1:5', 'movie:r1:2'], 'min rating'); els.rating.value = '0';
-  els.maxrating.value = '5'; assert.deepStrictEqual(keys(t.filtered(true)), ['movie:r1:1', 'media:s1:x'], 'max rating'); els.maxrating.value = '99';
+  els.maxrating.value = '5'; assert.deepStrictEqual(keys(t.filtered(true)), ['movie:r1:1'], 'max rating (unrated home video left out)'); els.maxrating.value = '99';
   els.source.value = 'noarr'; assert.deepStrictEqual(keys(t.filtered(true)), ['media:s1:x'], 'source not in arr'); els.source.value = '';
   els.folder.value = '/movies/kids'; assert.deepStrictEqual(keys(t.filtered(true)), ['movie:r1:2'], 'folder'); els.folder.value = '';
   els.status.value = 'ended'; assert.deepStrictEqual(keys(t.filtered(true)), ['series:n1:5'], 'show status'); els.status.value = 'continuing'; assert.deepStrictEqual(keys(t.filtered(true)), [], 'status continuing: none'); els.status.value = '';
@@ -129,6 +129,12 @@ async function reviewChecks() {
   t.seasonPopAll(); t.seasonPopClose();
   assert.deepStrictEqual([...t.selected].sort(), ['series:k:1:s1', 'series:k:1:s2'], 'season popup: select all');
   t.selected.clear();
+  // max rating: items without a rating (0, shown as ★ –) don't count as low rated
+  t.items.length = 0;
+  t.items.push({ key: 'movie:q:1', kind: 'movie', title: 'Low', genres: [], rating: 2.5, size: 2, added: '' },
+               { key: 'movie:q:2', kind: 'movie', title: 'Unrated', genres: [], rating: 0, size: 1, added: '' });
+  mk('maxrating').value = '3'; assert.deepStrictEqual(keys(t.filtered(true)), ['movie:q:1'], 'max rating: unrated left out');
+  mk('maxrating').value = '99'; assert.strictEqual(t.filtered(true).length, 2, 'max rating Any: unrated listed');
   // watched filter: someone / nobody / everyone finished / one user; a show counts as finished at all its episodes
   t.setUsers(['anna', 'ivo']);
   t.items.length = 0;
