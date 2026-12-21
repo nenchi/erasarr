@@ -18,6 +18,7 @@ Monitor, one dry run (changes nothing) then a live run:
   - Jellyfin only gets the Authorization header, Emby only X-Emby-Token
 CLI: cli.py --dry-run and a live run from the same database change nothing more.
 2FA (TOTP): enable with a code, login then asks for one, a used code can't be replayed; cli.py --disable-2fa resets it.
+  A wrong code says whether the device clock is off (and by how much) or it's another key.
 Passkeys (software authenticator, P-256): add needs the password; login without password; instead of the code on the
   2FA page; a bad signature is refused; cli.py --disable-passkeys removes them.
 Single sign-on (fake OpenID Connect provider): an unlinked account is refused, linking needs the password, then login.
@@ -461,8 +462,11 @@ def two_factor():
     secret = re.search(r"<code[^>]*>([A-Z2-7]{32})</code>", body)[1]
     ok("<svg" in body and "otpauth" not in body, "2FA setup: QR code + manual key")
     call("/account", {"action": "2fa_enable", "code": "000000"})
-    ok("Invalid code" in call("/account")[1], "2FA: wrong code refused")
+    ok("Invalid code — not a code for this account" in call("/account")[1], "2FA: wrong code refused, says it's another key")
     step = int(time.time()) // 30
+    call("/account", {"action": "2fa_enable", "code": totp(secret, step - 5)})
+    ok(re.search(r"from 1[58]0 s ago: set your device&#39;s clock", call("/account")[1]),
+       "2FA: code from a clock 2.5 min late refused, says the clock is off")
     call("/account", {"action": "2fa_enable", "code": totp(secret, step)})
     ok("Two-factor authentication enabled" in call("/account")[1], "2FA enabled")
     call("/logout")

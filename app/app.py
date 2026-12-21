@@ -242,20 +242,35 @@ def totp_code(secret: str, counter: int) -> str:
 _totp_last = {}  # username -> last accepted time step, so a code can't be replayed
 _fails = {}      # throttle key -> (failures, window start)
 
+TOTP_WINDOW = 2  # accept codes up to 60 s early or late: phones whose clock is a little off still work
+
+def totp_offset(secret: str, code: str, steps: int):
+    """Time step (relative to now) the code belongs to, within ±steps, or None."""
+    code, now = code.replace(" ", ""), int(time.time()) // 30
+    for d in sorted(range(-steps, steps + 1), key=abs):
+        if hmac.compare_digest(totp_code(secret, now + d), code):
+            return d
+    return None
+
 def totp_verify(username: str, secret: str, code: str) -> bool:
-    code = code.replace(" ", "")
-    now = int(time.time()) // 30
-    for step in (now - 1, now, now + 1):  # ±30 s clock drift
-        if step > _totp_last.get(username, -1) and hmac.compare_digest(totp_code(secret, step), code):
-            _totp_last[username] = step
-            return True
+    d = totp_offset(secret, code, TOTP_WINDOW)
+    step = None if d is None else int(time.time()) // 30 + d
+    if step is not None and step > _totp_last.get(username, -1):
+        _totp_last[username] = step
+        return True
     return False
 
 def totp_used(username: str, secret: str, code: str) -> bool:
     """The right code, but already used (log out and in again within 30 s): not a wrong guess, don't count it."""
-    code, now = code.replace(" ", ""), int(time.time()) // 30
-    return any(step <= _totp_last.get(username, -1) and hmac.compare_digest(totp_code(secret, step), code)
-               for step in (now - 1, now, now + 1))
+    d = totp_offset(secret, code, TOTP_WINDOW)
+    return d is not None and int(time.time()) // 30 + d <= _totp_last.get(username, -1)
+
+def totp_hint(secret: str, code: str) -> str:
+    """Why a code failed: the device clock is far off (code from up to 10 min away), or it is from another key."""
+    d = totp_offset(secret, code, 20)
+    if d is not None:
+        return f" — that is the code from {abs(d) * 30} s {'ahead' if d > 0 else 'ago'}: set your device's clock to automatic"
+    return " — not a code for this account: use the authenticator entry for this Erasarr, or set 2FA up again"
 
 def throttled(key: str, limit: int = 5, window: int = 300) -> bool:
     n, start = _fails.get(key, (0, 0))
@@ -538,7 +553,8 @@ def login_2fa():
             return render_template("login_2fa.html", passkeys=user_passkeys(username, this_host_only=True))
         note_fail("2fa:" + username)
         left = 5 - _fails["2fa:" + username][0]
-        flash(f"Invalid code — {left} {'try' if left == 1 else 'tries'} left" if left > 0 else f"Too many wrong codes — try again in {wait_left('2fa:' + username)}", "error")
+        hint = totp_hint(user["totp_secret"], request.form.get("code", "")) if user and user.get("totp_secret") else ""
+        flash(f"Invalid code — {left} {'try' if left == 1 else 'tries'} left{hint}" if left > 0 else f"Too many wrong codes — try again in {wait_left('2fa:' + username)}", "error")
     return render_template("login_2fa.html", passkeys=user_passkeys(username, this_host_only=True))
 
 # ── Passkeys (WebAuthn): login without password, or instead of the code on the 2FA page ──
@@ -742,7 +758,7 @@ def change_password():
                 set_totp_secret(username, session.pop("2fa_setup"))
                 flash("Two-factor authentication enabled", "success")
             else:
-                flash("Invalid code — check your device's clock and try again", "error")
+                flash("Invalid code" + totp_hint(session["2fa_setup"], request.form.get("code", "")), "error")
         elif action == "passkey_delete":
             if pw_ok:
                 with get_db() as conn:
