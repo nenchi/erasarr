@@ -34,7 +34,7 @@ if (/\{[{%#]/.test(js0)) { console.log('FAIL: Jinja syntax ({{ {% {#) inside the
 const assert = require('assert');
 async function reviewChecks() {
   eval(src.split('<script>')[1].split('</script>')[0] + `
-  ;globalThis.T = { filtered, setView, saveOpts, renderList, paging: (n, p) => { perPage = n; page = p; }, swipeDelete, fly, dropDeleted, stats, get items() { return items; }, opts, askDelete, bulk, selected, cancel: () => cancelDelete && cancelDelete(), get confirmed() { return confirmed; }, setUsers: u => USERS = u, openSeasons, swipeBtn };`);
+  ;globalThis.T = { filtered, setView, saveOpts, renderList, paging: (n, p) => { perPage = n; page = p; }, swipeDelete, fly, dropDeleted, stats, get items() { return items; }, opts, askDelete, bulk, selected, cancel: () => cancelDelete && cancelDelete(), get confirmed() { return confirmed; }, setUsers: u => USERS = u, openSeasons, swipeBtn, seasonPop, seasonPopAll, seasonPopClose };`);
   await new Promise(r => setImmediate(r));
   const t = T, keys = l => l.map(i => i.key);
   assert.deepStrictEqual(keys(t.filtered(true)), ['movie:r1:1', 'series:n1:5', 'movie:r1:2', 'media:s1:x'], 'deck: undecided, largest first, no seasons');
@@ -122,6 +122,13 @@ async function reviewChecks() {
   t.swipeBtn('keep');
   await new Promise(r => setImmediate(r));
   assert.ok(posts.slice(np).some(([u, b]) => u === '/api/decisions' && b.decision === 'keep' && b.items[0].key === top.key), 'keep with the season list open');
+  // posters: seasons popup, "Select all" puts the show's seasons into the selection
+  t.items.push({ key: 'series:k:1:s1', parent: 'series:k:1', kind: 'season', n: 1, files: 2, title: 'K — Season 1', genres: [], size: 1 },
+               { key: 'series:k:1:s2', parent: 'series:k:1', kind: 'season', n: 2, files: 2, title: 'K — Season 2', genres: [], size: 1 });
+  t.selected.clear(); t.seasonPop({ preventDefault() {}, stopPropagation() {} }, 'series:k:1');
+  t.seasonPopAll(); t.seasonPopClose();
+  assert.deepStrictEqual([...t.selected].sort(), ['series:k:1:s1', 'series:k:1:s2'], 'season popup: select all');
+  t.selected.clear();
   // watched filter: someone / nobody / everyone finished / one user; a show counts as finished at all its episodes
   t.setUsers(['anna', 'ivo']);
   t.items.length = 0;

@@ -98,7 +98,10 @@
   background: var(--surface); border: 1px solid var(--border); border-bottom: 3px solid var(--border); }
 .tile:hover { border-color: var(--accent); }
 .tile.sel { outline: 2px solid var(--accent); }
-.tile.stile { border-style: dashed; opacity: .92; }  /* a season, opened from its show */
+.exp.on { border-color: var(--accent); color: var(--accent); }
+.season-row { display: flex; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border); cursor: pointer; font-size: 13px; }
+.season-row input { width: 16px; height: 16px; accent-color: var(--accent); flex-shrink: 0; }
+.season-row .grow { flex: 1; min-width: 0; }
 .tile.d-delete { border-bottom-color: var(--danger); }
 .tile.d-keep { border-bottom-color: var(--success); }
 .tile img, .tile .noimg { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; background: var(--hover); display: block; }
@@ -290,6 +293,21 @@
       <button class="btn btn-primary" onclick="resetStats()">Done — start a new session</button>
       <button class="btn btn-ghost" onclick="$('stats-modal').classList.add('hidden')">Keep reviewing</button>
     </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="season-modal" onclick="if (event.target === this) seasonPopClose()">
+  <div class="modal" style="width:min(440px,92vw);">
+    <button class="modal-close" onclick="seasonPopClose()" aria-label="Close">✕</button>
+    <div class="modal-title">Seasons</div>
+    <div id="sp-title" style="margin-bottom:6px;"></div>
+    <div id="sp-list" style="max-height:55vh;overflow-y:auto;"></div>
+    <div class="modal-footer" style="flex-wrap:wrap;">
+      <button class="btn btn-ghost btn-sm" onclick="seasonPopAll()">Select all</button>
+      <span style="flex:1"></span>
+      <button class="btn btn-primary" onclick="seasonPopClose()">Done</button>
+    </div>
+    <div class="opt-note">Selected seasons go into the selection: Keep, Mark delete or Delete now in the bar below.</div>
   </div>
 </div>
 
@@ -601,6 +619,8 @@ function swipeBtn(d) {
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('opts').classList.contains('hidden')) return closeOpts();
+  if (e.key === 'Escape' && !$('who-modal').classList.contains('hidden')) return $('who-modal').classList.add('hidden');
+  if (e.key === 'Escape' && !$('season-modal').classList.contains('hidden')) return seasonPopClose();
   if (view !== 'swipe' || e.target.matches('input, select, textarea') || document.querySelector('.modal-overlay:not(.hidden)')) return;
   if (e.key === 'ArrowLeft') swipeBtn('delete');
   else if (e.key === 'ArrowRight') swipeBtn('keep');
@@ -708,7 +728,7 @@ function renderList() {
   const shown = list.slice(page * perPage, (page + 1) * perPage);
   $('rows').innerHTML = (view === 'list'
     ? shown.map(i => row(i) + (expanded.has(i.key) ? items.filter(s => s.parent === i.key).map(row).join('') : '')).join('')
-    : list.length ? `<div class="tiles">${shown.map(i => tile(i) + (expanded.has(i.key) ? items.filter(s => s.parent === i.key).map(tile).join('') : '')).join('')}</div>` : '')
+    : list.length ? `<div class="tiles">${shown.map(tile).join('')}</div>` : '')
     || '<div class="muted" style="padding:30px;text-align:center;">Nothing matches these filters</div>';
   const go = (p, label, title, off) => `<button class="btn btn-ghost btn-sm" title="${title}" ${off ? 'disabled' : `onclick="page = ${p}; renderList(); $('list-view').scrollIntoView()"`}>${label}</button>`;
   $('pager').innerHTML = `${go(0, '⏮', 'First page', page === 0)}${go(page - 1, '‹', 'Previous page', page === 0)}
@@ -718,6 +738,25 @@ function renderList() {
   $('all').checked = list.length > 0 && list.every(i => selected.has(i.key));
   updateBulk();
 }
+
+// poster views: a show's seasons in a popup; ticking one selects it (the bar below acts on the selection)
+let spShow = null;
+function seasonPop(e, key) {
+  e.preventDefault(); e.stopPropagation();
+  spShow = items.find(i => i.key === key);
+  $('sp-title').innerHTML = `<b>${esc(spShow.title)}</b> <span class="muted">${esc(spShow.year)}</span>`;
+  $('sp-list').innerHTML = items.filter(s => s.parent === key).map(sn => `<label class="season-row">
+      <input type="checkbox" data-key="${esc(sn.key)}" ${selected.has(sn.key) ? 'checked' : ''}>
+      <span class="grow">${esc(seasonLabel(sn))}</span>${watchBadge(sn)}
+      ${sn.decision === 'delete' ? '<span class="badge badge-red">Delete</span>' : sn.decision === 'keep' ? '<span class="badge badge-green">Keep</span>' : ''}</label>`).join('');
+  $('season-modal').classList.remove('hidden');
+}
+$('sp-list').onchange = e => { const k = e.target.dataset.key; e.target.checked ? selected.add(k) : selected.delete(k); };
+function seasonPopAll() {
+  items.filter(sn => sn.parent === spShow.key).forEach(sn => selected.add(sn.key));
+  $('sp-list').querySelectorAll('input').forEach(c => c.checked = true);
+}
+function seasonPopClose() { $('season-modal').classList.add('hidden'); spShow = null; renderList(); }
 
 function toggleSeasons(e, key) { e.preventDefault(); expanded.has(key) ? expanded.delete(key) : expanded.add(key); renderList(); }
 
@@ -740,13 +779,14 @@ function row(i) {
 function tile(i) {
   const poster = i.poster || items.find(p => p.key === i.parent)?.poster;
   const nSeasons = i.kind === 'series' ? items.filter(s => s.parent === i.key).length : 0;
-  return `<label class="tile ${i.kind === 'season' && expanded.has(i.parent) ? 'stile' : ''} ${selected.has(i.key) ? 'sel' : ''} d-${i.decision}" title="${esc(i.title)}">
+  const nSel = nSeasons ? items.filter(s => s.parent === i.key && selected.has(s.key)).length : 0;
+  return `<label class="tile ${selected.has(i.key) ? 'sel' : ''} d-${i.decision}" title="${esc(i.title)}">
       <input type="checkbox" data-key="${esc(i.key)}" ${selected.has(i.key) ? 'checked' : ''}>
       <div class="pimg">${poster ? `<img loading="lazy" src="${esc(poster)}" alt="">` : '<div class="noimg"></div>'}
         ${i.quality ? `<span class="tq">${esc(i.quality)}</span>` : ''}<span class="tw">${watchBadge(i)}</span></div>
       <span class="tdec">${i.decision === 'delete' ? '<span class="badge badge-red">Delete</span>' : i.decision === 'keep' ? '<span class="badge badge-green">Keep</span>' : ''}</span>
       <div class="tt"><b>${esc(i.title)}</b><span class="muted">${esc([i.year, i.size ? fmtSize(i.size) : ''].filter(Boolean).join(' · '))}</span>
-        ${nSeasons ? `<button class="exp" style="margin:4px 0 0;display:block;" onclick="toggleSeasons(event, '${esc(i.key)}')">${expanded.has(i.key) ? '▾' : '▸'} ${nSeasons} season${nSeasons > 1 ? 's' : ''}</button>` : ''}
+        ${nSeasons ? `<button class="exp${nSel ? ' on' : ''}" style="margin:4px 0 0;display:block;" onclick="seasonPop(event, '${esc(i.key)}')">${nSeasons} season${nSeasons > 1 ? 's' : ''}${nSel ? ` · ${nSel} selected` : ''}</button>` : ''}
         <div class="more">★ ${i.rating || '–'} ${statusBadge(i)}${i.noarr ? ` <span class="badge badge-warn">${noArr(i)}</span>` : ''}</div></div>
     </label>`;
 }
