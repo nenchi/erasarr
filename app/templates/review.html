@@ -183,7 +183,7 @@
   <label>Min rating <select class="form-select" id="rating">
     <option value="0">Any</option>{% for r in range(4, 10) %}<option value="{{ r }}">★ {{ r }}+</option>{% endfor %}</select></label>
   <label>Max rating <select class="form-select" id="maxrating">
-    <option value="99">Any</option>{% for r in range(3, 10) %}<option value="{{ r }}">≤ ★ {{ r }}</option>{% endfor %}</select></label>
+    <option value="99">Any</option><option value="none">No rating (★ –)</option>{% for r in range(3, 10) %}<option value="{{ r }}">≤ ★ {{ r }}</option>{% endfor %}</select></label>
   <label>Year from <input class="form-input" id="yfrom" type="number" min="1900" max="2100" placeholder="Any"></label>
   <label>Year to <input class="form-input" id="yto" type="number" min="1900" max="2100" placeholder="Any"></label>
   <label>Sort <select class="form-select" id="sort">
@@ -410,7 +410,7 @@ function filtered(undecidedOnly) {
   return items.filter(i => (i.kind !== 'season' || seasonsToo) && (!v.source || (v.source === 'noarr') === !!i.noarr)
     && (!v.folder || i.folder === v.folder || (i.kind === 'season' && items.find(p => p.key === i.parent)?.folder === v.folder)) && (!v.kind || i.kind === v.kind || (i.kind === 'season' && v.kind === 'series')) && (!v.status || (i.kind === 'season' ? items.find(p => p.key === i.parent)?.status : i.status) === v.status)
     && (!v.genre || i.genres.includes(v.genre)) && watchedOk(i, v.watched)
-    && (!v.xgenre || !i.genres.includes(v.xgenre)) && i.rating >= +v.rating && (+v.maxrating >= 99 || (i.rating > 0 && i.rating <= +v.maxrating))  /* no rating (0) isn't a low rating */
+    && (!v.xgenre || !i.genres.includes(v.xgenre)) && i.rating >= +v.rating && (v.maxrating === 'none' ? !i.rating : +v.maxrating >= 99 || (i.rating > 0 && i.rating <= +v.maxrating))  /* no rating (0) isn't a low rating */
     && (!v.yfrom || yearOf(i) >= +v.yfrom) && (!v.yto || (yearOf(i) && yearOf(i) <= +v.yto))
     && (show === 'all' || (show === 'none' ? !i.decision : i.decision === show))
     && (undecidedOnly || !q || i.title.toLowerCase().includes(q))).sort(cmp);
@@ -421,7 +421,7 @@ function setView(v) { view = v; selected.clear(); page = 0; render(); }
 function render() {
   const st = {view, perPage}; FIELDS.forEach(f => st[f] = $(f).value);
   const active = ['source', 'folder', 'status', 'kind', 'genre', 'xgenre', 'watched', 'yfrom', 'yto', 'q'].filter(f => $(f).value).length
-    + (+$('rating').value > 0) + (+$('maxrating').value < 99);
+    + (+$('rating').value > 0) + ($('maxrating').value !== '99');
   $('filter-n').hidden = !active; $('filter-n').textContent = active;
   localStorage.setItem('erasarr-review', JSON.stringify(st));
   ['swipe', 'list', 'small', 'large'].forEach(v => $('v-' + v).classList.toggle('on', view === v));

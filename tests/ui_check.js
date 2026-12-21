@@ -134,6 +134,7 @@ async function reviewChecks() {
   t.items.push({ key: 'movie:q:1', kind: 'movie', title: 'Low', genres: [], rating: 2.5, size: 2, added: '' },
                { key: 'movie:q:2', kind: 'movie', title: 'Unrated', genres: [], rating: 0, size: 1, added: '' });
   mk('maxrating').value = '3'; assert.deepStrictEqual(keys(t.filtered(true)), ['movie:q:1'], 'max rating: unrated left out');
+  mk('maxrating').value = 'none'; assert.deepStrictEqual(keys(t.filtered(true)), ['movie:q:2'], 'max rating "No rating": only unrated');
   mk('maxrating').value = '99'; assert.strictEqual(t.filtered(true).length, 2, 'max rating Any: unrated listed');
   // watched filter: someone / nobody / everyone finished / one user; a show counts as finished at all its episodes
   t.setUsers(['anna', 'ivo']);
