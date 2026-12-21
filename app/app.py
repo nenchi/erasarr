@@ -1467,6 +1467,8 @@ def load_library(cfg: dict):
             for user, eps in seen.get(i, {}).items():
                 by_user.setdefault(user, set()).update(eps)
         items[n]["watched"] = {user: len(eps) for user, eps in sorted(by_user.items())}
+        for sn in items[n]["seasons"]:  # per season: episodes of that season each user played
+            sn["watched"] = {u: c for u, e in sorted(by_user.items()) if (c := sum(1 for x in e if x[0] == sn["n"]))}
     return items, errors, sorted(users, key=str.lower)
 
 @app.route("/api/poster/<server_id>/<item_id>")

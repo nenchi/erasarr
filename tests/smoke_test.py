@@ -686,6 +686,7 @@ def review():
 
     ok([s["n"] for s in lib["series:n1:10"]["seasons"]] == [1, 2] and lib["series:n1:10"]["status"] == "ended",
        "library: Show J lists its seasons on disk + its status")
+    ok([x["watched"] for x in lib["series:n1:10"]["seasons"]] == [{"alice": 3}, {}], "library: watched per season (alice: S1 3 episodes, S2 none)")
     n = len(writes)
     for e in (1001, 1002):
         sonarr_episodes[e]["monitored"] = True

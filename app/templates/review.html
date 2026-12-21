@@ -321,18 +321,19 @@ const FIELDS = ['source', 'folder', 'status', 'kind', 'genre', 'xgenre', 'watche
 const saved = JSON.parse(localStorage.getItem('erasarr-review') || '{}');
 let items = [], selected = new Set(), pending = [], expanded = new Set(), USERS = [];  // USERS: Jellyfin/Emby users
 
-/* ── Watched (Jellyfin/Emby, per user) ── a season uses its show's numbers */
+/* ── Watched (Jellyfin/Emby, per user): a show counts all its episodes, a season its own */
 const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
-const showOf = i => i.kind === 'season' ? items.find(p => p.key === i.parent) || {} : i;
-const watchers = i => showOf(i).watched || {};
-// finished: a movie played, a show with every episode on disk played (episodes unknown: any)
-const finished = (i, user) => { const s = showOf(i), n = (s.watched || {})[user] || 0; return s.kind === 'series' && s.episodes ? n >= s.episodes : n > 0; };
-const eps = (s, n) => s.episodes ? `${Math.min(n, s.episodes)}/${s.episodes}` : `${n} ep${n > 1 ? 's' : ''}`;
-function watchBadge(i) {
-  const s = showOf(i), w = Object.entries(s.watched || {});
+const watchers = i => i.watched || {};
+const total = i => i.kind === 'season' ? i.files : i.kind === 'series' ? i.episodes : 0;  // episode files on disk
+// finished: a movie played; a show/season with every episode on disk played (count unknown: any)
+const finished = (i, user) => { const n = watchers(i)[user] || 0; return total(i) ? n >= total(i) : n > 0; };
+const eps = (s, n) => total(s) ? `${Math.min(n, total(s))}/${total(s)}` : `${n} ep${n > 1 ? 's' : ''}`;
+const sName = sn => sn.n ? 'S' + sn.n : 'Specials';
+function watchBadge(s) {
+  const w = Object.entries(watchers(s));
   if (!w.length) return '';
   // one user: what they watched; several: how many users, the names are one click away
-  const label = USERS.length > 1 ? w.length : s.kind === 'series' ? eps(s, w[0][1]) : 'Watched';
+  const label = USERS.length > 1 ? w.length : s.kind === 'movie' ? 'Watched' : eps(s, w[0][1]);
   const tip = USERS.length > 1 ? `Watched by ${w.length} of ${USERS.length} users — click for names` : 'Watched';
   return `<button type="button" class="badge badge-blue wbadge" title="${tip}" onclick="whoWatched(event, '${esc(s.key)}')">${EYE}${label}</button>`;
 }
@@ -340,8 +341,11 @@ function whoWatched(e, key) {
   e.preventDefault(); e.stopPropagation();
   const s = items.find(i => i.key === key), w = s.watched || {};
   $('who-title').innerHTML = `<b>${esc(s.title)}</b> <span class="muted">${esc(s.year)}</span>`;
+  const seasons = s.kind === 'series' ? items.filter(x => x.parent === s.key) : [];
+  const prog = (x, u, n) => !n ? '–' : x.kind === 'movie' ? '✓' : finished(x, u) ? (x.kind === 'season' ? '✓' : eps(x, n) + ' ✓') : eps(x, n);
   $('who-list').innerHTML = USERS.map(u => [u, w[u] || 0]).sort((a, b) => b[1] - a[1])
-    .map(([u, n]) => `<li><span>${esc(u)}</span><span class="${n ? '' : 'muted'}">${!n ? 'not watched' : s.kind === 'series' ? eps(s, n) + (finished(s, u) ? ' ✓' : '') : '✓'}</span></li>`).join('');
+    .map(([u, n]) => `<li><span>${esc(u)}</span><span class="${n ? '' : 'muted'}" style="text-align:right;">${n ? prog(s, u, n) : 'not watched'}
+      ${n && seasons.length ? `<div class="muted" style="font-size:11px;">${seasons.map(sn => `${sName(sn)} ${prog(sn, u, watchers(sn)[u] || 0)}`).join(' · ')}</div>` : ''}</span></li>`).join('');
   $('who-modal').classList.remove('hidden');
 }
 function watchedOk(i, f) {
@@ -503,7 +507,7 @@ function openSeasons(el, item) {
   box.className = 'del-box';
   box.innerHTML = `<h4>${esc(item.title)}: seasons to delete</h4>`
     + items.filter(i => i.parent === item.key).map(sn => `<label class="season-pick"><input type="checkbox" value="${esc(sn.key)}">
-        <span>${esc(seasonLabel(sn))}</span>${sn.decision === 'keep' ? ' <span class="badge badge-green">kept</span>' : ''}</label>`).join('')
+        <span>${esc(seasonLabel(sn))}</span>${sn.decision === 'keep' ? ' <span class="badge badge-green">kept</span>' : ''} ${watchBadge(sn)}</label>`).join('')
     + `<div class="pick-btns"><button class="btn btn-danger sp-go">🗑 Delete selected</button><button class="btn btn-ghost sp-close">Close</button></div>
        <div style="font-size:11px;color:#aaa;">Files deleted, season unmonitored; the show stays in Sonarr.</div>`;
   el.appendChild(box);
@@ -716,7 +720,7 @@ function row(i) {
       ${i.poster ? `<img loading="lazy" src="${esc(i.poster)}" alt="">` : '<div class="noimg"></div>'}
       <div class="t"><b>${esc(i.title)}</b> <span class="muted">${esc(i.year)}</span>${i.quality ? ` <span class="badge badge-blue">${esc(i.quality)}</span>` : ''}
         ${nSeasons ? `<button class="exp" onclick="toggleSeasons(event, '${esc(i.key)}')">${expanded.has(i.key) ? '▾' : '▸'} ${nSeasons} season${nSeasons > 1 ? 's' : ''}</button>` : ''}
-        ${statusBadge(i)}${i.noarr ? ` <span class="badge badge-warn">${noArr(i)}</span>` : ''} ${i.kind === 'season' ? '' : watchBadge(i)}
+        ${statusBadge(i)}${i.noarr ? ` <span class="badge badge-warn">${noArr(i)}</span>` : ''} ${watchBadge(i)}
         <div class="sub muted">${i.kind === 'season' ? i.files + ' episode files' : esc([i.folder, i.genres.join(', ')].filter(Boolean).join(' · '))}</div></div>
       <span class="c-kind">${KIND[i.kind]}</span><span class="c-rating">★ ${i.rating || '–'}</span>
       <span>${i.size ? fmtSize(i.size) : '–'}</span>

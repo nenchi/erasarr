@@ -122,6 +122,11 @@ async function reviewChecks() {
                { key: 'movie:w:3', kind: 'movie', title: 'W3', genres: [], rating: 5, size: 1, added: '', watched: {} });
   const w = f => { mk('watched').value = f; return keys(t.filtered(true)); };
   assert.deepStrictEqual([w('_any'), w('_none'), w('_all'), w('ivo')], [['movie:w:1', 'series:w:2'], ['movie:w:3'], ['movie:w:1'], ['movie:w:1', 'series:w:2']], 'watched filter');
+  mk('show').value = 'delete';  // seasons are listed on their own there: filtered by their own numbers
+  t.items.push({ key: 'series:w:2:s1', parent: 'series:w:2', kind: 'season', n: 1, files: 4, title: 'W2 — Season 1', genres: [], rating: 5, size: 1, added: '', decision: 'delete', watched: { anna: 4, ivo: 4 } },
+               { key: 'series:w:2:s2', parent: 'series:w:2', kind: 'season', n: 2, files: 6, title: 'W2 — Season 2', genres: [], rating: 5, size: 1, added: '', decision: 'delete', watched: { anna: 6 } });
+  mk('watched').value = '_all'; assert.deepStrictEqual(keys(t.filtered(false)), ['series:w:2:s1'], 'watched filter on seasons: everyone finished S1 only');
+  mk('show').value = 'none';
   mk('watched').value = '';
   console.log('ok   review.html: filters, swipe delete, seasons, countdown, stats, toasts');
 }
