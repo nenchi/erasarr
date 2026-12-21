@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Account — Erasarr{% endblock %}
 {% block page_title %}Account &amp; 2FA{% endblock %}
-{% block page_sub %}Password and two-factor authentication{% endblock %}
+{% block page_sub %}Password, two-factor authentication, passkeys and single sign-on{% endblock %}
 {% block content %}
 <div class="card" style="max-width:520px;">
   <div class="card-title">Password</div>
@@ -55,5 +55,71 @@
     </div>
   </div>
   {% endif %}
+</div>
+<div class="card" style="max-width:520px;">
+  <div class="card-title">Passkeys
+    {% if passkeys %}<span class="badge badge-green">{{ passkeys|length }}</span>{% else %}<span class="badge badge-gray">None</span>{% endif %}</div>
+  <p class="form-hint" style="margin-bottom:14px;">Log in with your phone, computer or security key instead of the password, or use it instead of the code on the 2FA page. A passkey works only on the address it was added on ({{ host }} now): add one per address you use.</p>
+  {% for p in passkeys %}
+  <form method="POST" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
+    <input type="hidden" name="action" value="passkey_delete"><input type="hidden" name="id" value="{{ p.id }}">
+    <div style="flex:1;min-width:160px;"><strong>{{ p.name }}</strong>
+      <div class="form-hint">{{ p.rp_id }} · added {{ p.created_at[:10] }}{% if p.last_used %} · last used {{ p.last_used[:10] }}{% endif %}</div></div>
+    <input class="form-input" style="width:160px;" type="password" name="current_password" placeholder="Password" autocomplete="current-password" required>
+    <button type="submit" class="btn btn-danger btn-sm">Remove</button>
+  </form>
+  {% endfor %}
+  <div class="pk-block" hidden>
+    <form onsubmit="return false">
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Name</label>
+          <input class="form-input" name="pk_name" placeholder="e.g. Phone" maxlength="60"></div>
+        <div class="form-group"><label class="form-label">Current Password</label>
+          <input class="form-input" type="password" name="current_password" autocomplete="current-password" required></div>
+      </div>
+      <button class="btn btn-primary" data-passkey="add">Add passkey for {{ host }}</button>
+    </form>
+  </div>
+  <div id="pk-error" class="flash flash-error" style="margin:14px 0 0;" hidden></div>
+  <noscript><p class="form-hint">Passkeys need JavaScript.</p></noscript>
+</div>
+<script src="{{ url_for('static', filename='passkey.js') }}"></script>
+
+<div class="card" style="max-width:520px;">
+  <div class="card-title">Single sign-on
+    {% if sso_linked %}<span class="badge badge-green">Linked</span>{% elif sso_ready %}<span class="badge badge-gray">Not linked</span>{% else %}<span class="badge badge-gray">Off</span>{% endif %}</div>
+  <p class="form-hint" style="margin-bottom:14px;">Log in with an OpenID Connect provider (Authentik, Keycloak, Authelia…). Create an OAuth2/OpenID client there with the redirect URL
+    <code style="word-break:break-all;">{{ sso_callback }}</code> (one per address you use), save it here, then link your account.</p>
+  {% if sso_ready %}
+  <form method="POST" action="{% if sso_linked %}{{ url_for('change_password') }}{% else %}{{ url_for('sso_start') }}{% endif %}" style="margin-bottom:18px;">
+    {% if sso_linked %}<input type="hidden" name="action" value="sso_unlink">{% endif %}
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Current Password</label>
+        <input class="form-input" type="password" name="current_password" autocomplete="current-password" required></div>
+      <div class="form-group" style="align-self:end;">
+        {% if sso_linked %}<button type="submit" class="btn btn-danger">Unlink {{ sso.name or 'SSO' }}</button>
+        {% else %}<button type="submit" class="btn btn-primary">Link {{ sso.name or 'SSO' }} account</button>{% endif %}</div>
+    </div>
+  </form>
+  {% endif %}
+  <form method="POST">
+    <input type="hidden" name="action" value="sso_save">
+    <div class="form-group"><label class="form-label">Issuer URL</label>
+      <input class="form-input" name="issuer" value="{{ sso.issuer or '' }}" placeholder="https://auth.example.com/application/o/erasarr/">
+      <div class="form-hint">Leave empty to turn single sign-on off</div></div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Client ID</label>
+        <input class="form-input" name="client_id" value="{{ sso.client_id or '' }}"></div>
+      <div class="form-group"><label class="form-label">Client Secret</label>
+        <input class="form-input" type="password" name="client_secret" autocomplete="off" placeholder="{{ 'saved — empty keeps it' if sso.client_secret else '' }}"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Button name</label>
+        <input class="form-input" name="name" value="{{ sso.name or '' }}" placeholder="Authentik"></div>
+      <div class="form-group"><label class="form-label">Current Password</label>
+        <input class="form-input" type="password" name="current_password" autocomplete="current-password" required></div>
+    </div>
+    <button type="submit" class="btn btn-primary">Save</button>
+  </form>
 </div>
 {% endblock %}

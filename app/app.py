@@ -5,6 +5,7 @@ Erasarr - Flask Web Application
 
 import os
 import base64
+import hashlib
 import re
 import hmac
 import json
@@ -22,6 +23,8 @@ from flask import (
     session, flash, jsonify
 )
 from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.middleware.proxy_fix import ProxyFix
+import requests
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
@@ -38,12 +41,14 @@ logger = logging.getLogger("erasarr.web")
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 DB_FILE = os.path.join(DATA_DIR, "erasarr.db")
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
-APP_VERSION = "2.1.2"
+APP_VERSION = "2.2.0"
 
 os.makedirs(DATA_DIR, exist_ok=True)
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", secrets.token_hex(32))
+# behind a reverse proxy (X-Forwarded-Proto): passkey origins and the SSO redirect URL must say https
+app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1)
 
 @app.context_processor
 def inject_version():
@@ -103,8 +108,23 @@ def init_db():
                 created_at TEXT DEFAULT (datetime('now'))
             )
         """)
-        if "totp_secret" not in [r[1] for r in conn.execute("PRAGMA table_info(users)")]:
-            conn.execute("ALTER TABLE users ADD COLUMN totp_secret TEXT")
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(users)")]
+        for col in ("totp_secret", "oidc_sub"):  # oidc_sub: the linked single sign-on account
+            if col not in cols:
+                conn.execute(f"ALTER TABLE users ADD COLUMN {col} TEXT")
+        # A passkey works only on the host it was made on (rp_id), e.g. er.example.com and erasarr.home.lan each need one
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS passkeys (
+                id TEXT PRIMARY KEY,
+                username TEXT NOT NULL,
+                public_key BLOB NOT NULL,
+                sign_count INTEGER NOT NULL DEFAULT 0,
+                rp_id TEXT NOT NULL,
+                name TEXT,
+                created_at TEXT DEFAULT (datetime('now')),
+                last_used TEXT
+            )
+        """)
         # Library Review: keep/delete per item, key = "<movie|series>:<arr instance id>:<arr item id>"
         conn.execute("""
             CREATE TABLE IF NOT EXISTS decisions (
@@ -497,7 +517,8 @@ def login():
             return _finish_login(user)
         note_fail("pw:" + username)
         flash("Invalid credentials", "error")
-    return render_template("login.html")
+    s = sso_settings()
+    return render_template("login.html", sso_name=s and (s.get("name") or "SSO"))
 
 @app.route("/login/2fa", methods=["GET", "POST"])
 def login_2fa():
@@ -509,16 +530,187 @@ def login_2fa():
         user = load_user(username)
         if throttled("2fa:" + username):  # server-side: the session cookie could be replayed to reset a counter in it
             flash(f"Too many wrong codes — try again in {wait_left('2fa:' + username)}", "error")
-            return render_template("login_2fa.html"), 429
+            return render_template("login_2fa.html", passkeys=user_passkeys(username, this_host_only=True)), 429
         if user and user.get("totp_secret") and totp_verify(username, user["totp_secret"], request.form.get("code", "")):
             return _finish_login(user)
         if user and user.get("totp_secret") and totp_used(username, user["totp_secret"], request.form.get("code", "")):
             flash("This code was just used — wait for the next one (up to 30 s)", "error")
-            return render_template("login_2fa.html")
+            return render_template("login_2fa.html", passkeys=user_passkeys(username, this_host_only=True))
         note_fail("2fa:" + username)
         left = 5 - _fails["2fa:" + username][0]
         flash(f"Invalid code — {left} {'try' if left == 1 else 'tries'} left" if left > 0 else f"Too many wrong codes — try again in {wait_left('2fa:' + username)}", "error")
-    return render_template("login_2fa.html")
+    return render_template("login_2fa.html", passkeys=user_passkeys(username, this_host_only=True))
+
+# ── Passkeys (WebAuthn): login without password, or instead of the code on the 2FA page ──
+def rp_id() -> str:
+    return request.host.split(":")[0]
+
+def user_passkeys(username: str, this_host_only: bool = False) -> list:
+    with get_db() as conn:
+        q, args = "SELECT * FROM passkeys WHERE username = ?", [username]
+        if this_host_only:
+            q, args = q + " AND rp_id = ?", args + [rp_id()]
+        return [dict(r) for r in conn.execute(q + " ORDER BY created_at", args)]
+
+def pending_2fa_user():
+    """The user who passed the password step and still has to give a code (5 min)."""
+    if session.get("2fa_user") and time.time() - session.get("2fa_at", 0) <= 300:
+        return session["2fa_user"]
+    return None
+
+def _pk_descriptors(rows):
+    from webauthn.helpers import base64url_to_bytes
+    from webauthn.helpers.structs import PublicKeyCredentialDescriptor
+    return [PublicKeyCredentialDescriptor(id=base64url_to_bytes(r["id"])) for r in rows]
+
+@app.route("/account/passkey/options", methods=["POST"])
+@login_required
+def passkey_add_options():
+    import webauthn
+    from webauthn.helpers import bytes_to_base64url
+    from webauthn.helpers.structs import AuthenticatorSelectionCriteria, ResidentKeyRequirement
+    username = session["username"]
+    # password first: a stolen session cookie must not be enough to add a lasting way in
+    if not check_password_hash(load_user(username)["password_hash"], (request.get_json(silent=True) or {}).get("password", "")):
+        return jsonify({"ok": False, "error": "Current password is wrong"}), 403
+    opts = webauthn.generate_registration_options(
+        rp_id=rp_id(), rp_name="Erasarr", user_name=username, user_id=username.encode(),
+        exclude_credentials=_pk_descriptors(user_passkeys(username, this_host_only=True)),
+        authenticator_selection=AuthenticatorSelectionCriteria(resident_key=ResidentKeyRequirement.REQUIRED))
+    session["pk_add"] = bytes_to_base64url(opts.challenge)
+    return app.response_class(webauthn.options_to_json(opts), mimetype="application/json")
+
+@app.route("/account/passkey", methods=["POST"])
+@login_required
+def passkey_add():
+    import webauthn
+    from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
+    body = request.get_json(silent=True) or {}
+    challenge = session.pop("pk_add", None)
+    if not challenge:
+        return jsonify({"ok": False, "error": "Start again"}), 400
+    try:
+        v = webauthn.verify_registration_response(
+            credential=body.get("credential"), expected_challenge=base64url_to_bytes(challenge),
+            expected_rp_id=rp_id(), expected_origin=request.host_url.rstrip("/"))
+    except Exception as e:
+        logger.warning(f"Passkey not added: {e}")
+        return jsonify({"ok": False, "error": "Passkey not accepted — try again"}), 400
+    name = (body.get("name") or "").strip()[:60] or f"Passkey {datetime.now():%Y-%m-%d}"
+    with get_db() as conn:
+        conn.execute("INSERT INTO passkeys (id, username, public_key, sign_count, rp_id, name) VALUES (?, ?, ?, ?, ?, ?)",
+                     (bytes_to_base64url(v.credential_id), session["username"], v.credential_public_key, v.sign_count, rp_id(), name))
+        conn.commit()
+    flash(f"Passkey added for {rp_id()}", "success")
+    return jsonify({"ok": True})
+
+@app.route("/login/passkey/options", methods=["POST"])
+def passkey_login_options():
+    import webauthn
+    from webauthn.helpers import bytes_to_base64url
+    from webauthn.helpers.structs import UserVerificationRequirement
+    # 2FA page: only that user's passkeys, as the second step. Login page: any passkey, which must check PIN/biometrics
+    second = pending_2fa_user() if request.args.get("step") == "2fa" else None
+    opts = webauthn.generate_authentication_options(
+        rp_id=rp_id(), allow_credentials=_pk_descriptors(user_passkeys(second, this_host_only=True)) if second else [],
+        user_verification=UserVerificationRequirement.PREFERRED if second else UserVerificationRequirement.REQUIRED)
+    session["pk_login"] = {"challenge": bytes_to_base64url(opts.challenge), "user": second}
+    return app.response_class(webauthn.options_to_json(opts), mimetype="application/json")
+
+@app.route("/login/passkey", methods=["POST"])
+def passkey_login():
+    import webauthn
+    from webauthn.helpers import base64url_to_bytes
+    cred = request.get_json(silent=True) or {}
+    pending = session.pop("pk_login", None) or {}
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM passkeys WHERE id = ? AND rp_id = ?", (str(cred.get("id", "")), rp_id())).fetchone()
+    if not row or not pending.get("challenge") or (pending.get("user") and row["username"] != pending["user"]):
+        return jsonify({"ok": False, "error": "Unknown passkey for this address — add one under Account first"}), 400
+    try:
+        v = webauthn.verify_authentication_response(
+            credential=cred, expected_challenge=base64url_to_bytes(pending["challenge"]), expected_rp_id=rp_id(),
+            expected_origin=request.host_url.rstrip("/"), credential_public_key=row["public_key"],
+            credential_current_sign_count=row["sign_count"], require_user_verification=not pending.get("user"))
+    except Exception as e:
+        logger.warning(f"Passkey login refused: {e}")
+        return jsonify({"ok": False, "error": "Passkey not accepted"}), 400
+    with get_db() as conn:
+        conn.execute("UPDATE passkeys SET sign_count = ?, last_used = datetime('now') WHERE id = ?", (v.new_sign_count, row["id"]))
+        conn.commit()
+    user = load_user(row["username"])
+    if not user:
+        return jsonify({"ok": False, "error": "Unknown user"}), 400
+    return jsonify({"ok": True, "redirect": _finish_login(user).location})
+
+
+# ── Single sign-on (OpenID Connect, e.g. Authentik): an account is linked once under Account, then logs in with it ──
+def sso_settings():
+    s = load_config().get("sso") or {}
+    return s if s.get("issuer") and s.get("client_id") else None
+
+def _sso_meta(s):
+    r = requests.get(s["issuer"].rstrip("/") + "/.well-known/openid-configuration", timeout=10)
+    r.raise_for_status()
+    return r.json()
+
+@app.route("/login/sso", methods=["GET", "POST"])
+def sso_start():
+    s = sso_settings()
+    if not s:
+        return redirect(url_for("login"))
+    link = request.method == "POST" and session.get("logged_in")
+    if link and not check_password_hash(load_user(session["username"])["password_hash"], request.form.get("current_password", "")):
+        flash("Current password is wrong", "error")
+        return redirect(url_for("change_password"))
+    try:
+        meta = _sso_meta(s)
+    except Exception as e:
+        logger.warning(f"SSO: discovery failed: {e}")
+        flash(f"{s.get('name') or 'SSO'} is not reachable", "error")
+        return redirect(url_for("change_password" if link else "login"))
+    verifier = secrets.token_urlsafe(48)
+    session["sso"] = {"state": secrets.token_urlsafe(24), "verifier": verifier, "link": bool(link)}
+    q = {"response_type": "code", "client_id": s["client_id"], "scope": "openid profile",
+         "redirect_uri": url_for("sso_callback", _external=True), "state": session["sso"]["state"],
+         "code_challenge": base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("="),
+         "code_challenge_method": "S256"}
+    return redirect(meta["authorization_endpoint"] + "?" + urllib.parse.urlencode(q))
+
+@app.route("/login/sso/callback")
+def sso_callback():
+    st, s = session.pop("sso", None), sso_settings()
+    if not st or not s or "code" not in request.args or not hmac.compare_digest(request.args.get("state", ""), st["state"]):
+        flash("Single sign-on failed — try again", "error")
+        return redirect(url_for("login"))
+    try:
+        meta = _sso_meta(s)
+        tok = requests.post(meta["token_endpoint"], timeout=10, data={
+            "grant_type": "authorization_code", "code": request.args["code"], "code_verifier": st["verifier"],
+            "redirect_uri": url_for("sso_callback", _external=True),
+            "client_id": s["client_id"], "client_secret": s.get("client_secret", "")})
+        tok.raise_for_status()
+        # userinfo straight from the provider over TLS: no id_token signature to check
+        info = requests.get(meta["userinfo_endpoint"], timeout=10, headers={"Authorization": "Bearer " + tok.json()["access_token"]})
+        info.raise_for_status()
+        sub = str(info.json()["sub"])
+    except Exception as e:
+        logger.warning(f"SSO: login failed: {e}")
+        flash("Single sign-on failed — see the container log", "error")
+        return redirect(url_for("login"))
+    if st["link"] and session.get("logged_in"):
+        with get_db() as conn:
+            conn.execute("UPDATE users SET oidc_sub = NULL WHERE oidc_sub = ?", (sub,))
+            conn.execute("UPDATE users SET oidc_sub = ? WHERE username = ?", (sub, session["username"]))
+            conn.commit()
+        flash(f"{s.get('name') or 'SSO'} account linked", "success")
+        return redirect(url_for("change_password"))
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM users WHERE oidc_sub = ?", (sub,)).fetchone()
+    if not row:
+        flash(f"This {s.get('name') or 'SSO'} account is not linked — log in with your password and link it under Account", "error")
+        return redirect(url_for("login"))
+    return _finish_login(dict(row))
 
 @app.route("/logout")
 def logout():
@@ -551,6 +743,30 @@ def change_password():
                 flash("Two-factor authentication enabled", "success")
             else:
                 flash("Invalid code — check your device's clock and try again", "error")
+        elif action == "passkey_delete":
+            if pw_ok:
+                with get_db() as conn:
+                    conn.execute("DELETE FROM passkeys WHERE id = ? AND username = ?", (request.form.get("id", ""), username))
+                    conn.commit()
+                flash("Passkey removed", "success")
+            else:
+                flash("Current password is wrong", "error")
+        elif action in ("sso_save", "sso_unlink"):
+            if not pw_ok:
+                flash("Current password is wrong", "error")
+            elif action == "sso_unlink":
+                with get_db() as conn:
+                    conn.execute("UPDATE users SET oidc_sub = NULL WHERE username = ?", (username,))
+                    conn.commit()
+                flash("Single sign-on account unlinked", "success")
+            else:
+                cfg = load_config()
+                old = cfg.get("sso") or {}
+                cfg["sso"] = {k: request.form.get(k, "").strip() for k in ("issuer", "client_id", "name")}
+                # empty secret field = keep the saved one (it is never shown again)
+                cfg["sso"]["client_secret"] = request.form.get("client_secret", "") or old.get("client_secret", "")
+                save_config(cfg)
+                flash("Single sign-on settings saved", "success")
         elif action == "2fa_disable":
             if pw_ok and user.get("totp_secret") and totp_verify(username, user["totp_secret"], request.form.get("code", "")):
                 set_totp_secret(username, None)
@@ -558,12 +774,17 @@ def change_password():
             else:
                 flash("Wrong password or code", "error")
         return redirect(url_for("change_password"))
+    sso = load_config().get("sso") or {}
+    ctx = {"passkeys": user_passkeys(username), "host": rp_id(), "sso": sso, "sso_linked": bool(user.get("oidc_sub")),
+           "sso_ready": bool(sso_settings()), "sso_callback": url_for("sso_callback", _external=True)}
     if user.get("totp_secret"):
-        return render_template("account.html", enabled=True)
+        return render_template("account.html", enabled=True, **ctx)
     import segno  # only needed on this page
     secret = session.setdefault("2fa_setup", base64.b32encode(secrets.token_bytes(20)).decode())
-    uri = f"otpauth://totp/Erasarr:{urllib.parse.quote(username)}?secret={secret}&issuer=Erasarr"
-    return render_template("account.html", enabled=False, setup_secret=secret,
+    # the host in the name tells apart entries of several Erasarr instances (or a test one) in the authenticator app
+    issuer = urllib.parse.quote(f"Erasarr ({rp_id()})")
+    uri = f"otpauth://totp/{issuer}:{urllib.parse.quote(username)}?secret={secret}&issuer={issuer}"
+    return render_template("account.html", enabled=False, setup_secret=secret, **ctx,
                            qr_svg=segno.make(uri, error="m").svg_inline(scale=4, border=1))
 
 
@@ -1352,6 +1573,8 @@ def import_config():
     if not isinstance(cfg, dict):
         return jsonify({"ok": False, "error": "Config must be a JSON object"}), 400
     cfg = _migrate_config(cfg)
+    if "sso" not in cfg and load_config().get("sso"):  # an older export: keep the single sign-on settings
+        cfg["sso"] = load_config()["sso"]
     save_config(cfg)
     reschedule(cfg)
     return jsonify({"ok": True})

@@ -9,6 +9,11 @@
   </div>
   <button class="btn btn-primary" type="submit">Verify</button>
 </form>
+{% if passkeys %}
+<div class="pk-block" hidden style="margin-top:10px;"><button class="btn btn-ghost" data-passkey="2fa">Use a passkey instead</button></div>
+<div id="pk-error" class="flash flash-error" style="margin:14px 0 0;" hidden></div>
+<script src="{{ url_for('static', filename='passkey.js') }}"></script>
+{% endif %}
 <div class="form-hint" style="margin-top:14px;"><a href="{{ url_for('logout') }}">← Back to login</a></div>
 <div class="form-hint" style="margin-top:14px;">Lost your device? Run <code>python cli.py --disable-2fa USER</code> in the container.</div>
 {% endblock %}
