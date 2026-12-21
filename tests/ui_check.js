@@ -34,7 +34,7 @@ if (/\{[{%#]/.test(js0)) { console.log('FAIL: Jinja syntax ({{ {% {#) inside the
 const assert = require('assert');
 async function reviewChecks() {
   eval(src.split('<script>')[1].split('</script>')[0] + `
-  ;globalThis.T = { filtered, setView, saveOpts, renderList, paging: (n, p) => { perPage = n; page = p; }, swipeDelete, fly, dropDeleted, stats, get items() { return items; }, opts, askDelete, bulk, selected, cancel: () => cancelDelete && cancelDelete(), get confirmed() { return confirmed; }, setUsers: u => USERS = u, openSeasons, swipeBtn, seasonPop, seasonPopAll, seasonPopClose, resetDecisions };`);
+  ;globalThis.T = { filtered, setView, saveOpts, renderList, paging: (n, p) => { perPage = n; page = p; }, swipeDelete, fly, dropDeleted, stats, get items() { return items; }, opts, askDelete, bulk, selected, cancel: () => cancelDelete && cancelDelete(), get confirmed() { return confirmed; }, setUsers: u => USERS = u, openSeasons, swipeBtn, seasonPop, seasonPopAll, seasonPopClose, resetDecisions, toggleDecisions, setShow };`);
   await new Promise(r => setImmediate(r));
   const t = T, keys = l => l.map(i => i.key);
   assert.deepStrictEqual(keys(t.filtered(true)), ['movie:r1:1', 'series:n1:5', 'movie:r1:2', 'media:s1:x'], 'deck: undecided, largest first, no seasons');
@@ -143,7 +143,11 @@ async function reviewChecks() {
                { key: 'series:z:2:s1', parent: 'series:z:2', kind: 'season', title: 'Z2 — Season 1', genres: [], rating: 5, size: 1, added: '', decision: 'delete' },
                { key: 'movie:z:3', kind: 'movie', title: 'Z3', genres: [], size: 1 });
   mk('show').value = 'decided'; assert.deepStrictEqual(keys(t.filtered(false)).sort(), ['movie:z:1', 'series:z:2:s1'], 'show decided: kept + marked, seasons too'); mk('show').value = 'none';
-  const nr = posts.length; await t.resetDecisions();
+  // ☑ Decisions: opens the buttons (list view), a tab filters, pressing it again closes them and goes back to Undecided
+  t.setView('list'); t.toggleDecisions(); assert.ok(!mk('show-tabs').hidden, 'decisions buttons shown');
+  t.setShow('keep'); assert.deepStrictEqual(keys(t.filtered(false)), ['movie:z:1'], 'kept tab');
+  t.toggleDecisions(); assert.ok(mk('show').value === 'none' && mk('show-tabs').hidden, 'decisions closed: back to undecided');
+  const nr = posts.length; const pr = t.resetDecisions(); mk('ask-ok').onclick(); await pr;  // OK in Erasarr's confirm window
   assert.ok(t.items.every(i => !i.decision) && posts.length === nr + 1 && posts.at(-1)[1].decision === null
     && posts.at(-1)[1].items.length === 2, 'reset all decisions');
   // watched filter: someone / nobody / everyone finished / one user; a show counts as finished at all its episodes

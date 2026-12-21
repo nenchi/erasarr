@@ -10,14 +10,19 @@
   <button class="btn btn-sm" id="v-small" onclick="setView('small')" title="Small posters">▦ Posters</button>
   <button class="btn btn-sm" id="v-large" onclick="setView('large')" title="Large posters">▣ Large</button>
 </div>
+<button class="btn btn-ghost btn-sm" id="dec-btn" onclick="toggleDecisions()" title="Undecided / marked / kept: show or hide the buttons">☑ Decisions</button>
 <button class="btn btn-ghost btn-sm" id="opts-btn" onclick="$('opts').classList.remove('hidden')" title="Delete options">⚙ Options</button>
-<button class="btn btn-ghost btn-sm" onclick="load()" title="Reload from Radarr/Sonarr">↻ Refresh</button>
+<button class="btn btn-ghost btn-sm" id="refresh-btn" onclick="load()" title="Reload from Radarr/Sonarr">↻ Refresh</button>
 {% endblock %}
 {% block extra_head %}
 <style>
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
 .seg .btn { border-radius: 0; background: transparent; color: var(--muted); }
 .seg .btn.on { background: var(--accent); color: #fff; }
+.show-tabs { margin-bottom: 10px; flex-wrap: wrap; }
+#dec-btn.on { border-color: var(--accent); color: var(--accent); }
+.show-tabs .btn { gap: 6px; }
+.show-tabs .n { font-size: 11px; opacity: .8; }
 .filter-box { margin-bottom: 4px; }
 .filter-box summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 6px 0 10px; list-style: none; user-select: none; }
 .filter-box summary::-webkit-details-marker { display: none; }
@@ -190,9 +195,8 @@
     <option value="size">Largest first</option><option value="sizeAsc">Smallest first</option>
     <option value="rating">Lowest rated first</option><option value="added">Oldest added first</option>
     <option value="year">Oldest release first</option><option value="watched">Most watched first</option><option value="title">Title</option></select></label>
-  <label class="list-only">Show <select class="form-select" id="show">
-    <option value="none">Undecided</option><option value="delete">Marked for deletion</option>
-    <option value="keep">Kept</option><option value="decided">Decided (Keep + Delete)</option><option value="all">All</option></select></label>
+  <select id="show" hidden><option value="none"></option><option value="delete"></option><option value="keep"></option>
+    <option value="decided"></option><option value="all"></option></select>
   <label class="list-only">Search <input class="form-input" id="q" type="search" oninput="selected.clear(); page = 0; render()"></label>
 </div>
 </details>
@@ -216,6 +220,7 @@
 </div>
 
 <div id="list-view" hidden>
+  <div class="seg show-tabs" id="show-tabs" role="tablist"></div>
   <div class="row-head">
     <input type="checkbox" id="all" aria-label="Select all shown"><span></span><span id="list-count"></span>
     <span class="c-kind">Type</span><span class="c-rating">Rating</span><span>Size</span><span class="c-dec">Decision</span>
@@ -258,16 +263,12 @@
     </div>
     <div class="opt-h">Decisions</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      <button class="btn btn-ghost btn-sm" onclick="closeOpts(); $('show').value = 'decided'; setView('list')">☰ Show saved decisions</button>
       <button class="btn btn-ghost btn-sm" onclick="resetDecisions()">↺ Reset all decisions</button>
     </div>
-    <div class="opt-note">Show: everything kept or marked, as a list: select items, then ↺ Forget or ✕ Mark delete. Reset: forgets every mark at once (nothing is deleted).</div>
+    <div class="opt-note">Forgets every Keep and Delete mark at once (nothing is deleted). To change single ones: ☑ Decisions at the top.</div>
     <div class="opt-h">Library Review</div>
-    <form method="POST" action="/settings" onsubmit="return confirm('Turn off Library Review? Your saved keep/delete decisions are deleted and it disappears from the menu. Turn it back on under Actions.')">
-      <input type="hidden" name="action" value="save_review">
-      <button class="btn btn-ghost btn-sm" type="submit">Turn off Library Review</button>
-      <span class="opt-note">Hidden from the menu, the library is not loaded, saved decisions are deleted. Back on: Actions → Library Review.</span>
-    </form>
+    <button class="btn btn-ghost btn-sm" onclick="turnOff()">Turn off Library Review</button>
+    <span class="opt-note">Hidden from the menu, the library is not loaded, saved decisions are deleted. Back on: Actions → Library Review.</span>
     <div class="modal-footer"><button class="btn btn-primary" onclick="closeOpts()">Done</button></div>
   </div>
 </div>
@@ -323,6 +324,18 @@
     <div class="modal-title">Watched by</div>
     <div id="who-title" style="margin-bottom:10px;"></div>
     <ul class="who" id="who-list"></ul>
+  </div>
+</div>
+
+<!-- Erasarr's own confirm (a browser can be set to block confirm() silently) -->
+<div class="modal-overlay hidden" id="ask-modal">
+  <div class="modal" style="width:min(420px,92vw);">
+    <div class="modal-title" id="ask-title"></div>
+    <p id="ask-text" style="font-size:13px;"></p>
+    <div class="modal-footer">
+      <button class="btn btn-danger" id="ask-ok"></button>
+      <button class="btn btn-ghost" id="ask-cancel">Cancel</button>
+    </div>
   </div>
 </div>
 
@@ -403,9 +416,9 @@ async function post(url, body) {
 // a season has no year of its own: its show's
 const yearOf = i => +(i.kind === 'season' ? items.find(p => p.key === i.parent)?.year : i.year) || 0;
 
-function filtered(undecidedOnly) {
+function filtered(undecidedOnly, showAs) {
   const v = Object.fromEntries(FIELDS.map(f => [f, $(f).value]));
-  const show = undecidedOnly ? 'none' : v.show, q = v.q.toLowerCase();
+  const show = undecidedOnly ? 'none' : showAs || v.show, q = v.q.toLowerCase();
   const cmp = {
     size: (a, b) => b.size - a.size, sizeAsc: (a, b) => a.size - b.size, rating: (a, b) => a.rating - b.rating,
     added: (a, b) => a.added.localeCompare(b.added), year: (a, b) => (a.year || 9999) - (b.year || 9999),
@@ -431,6 +444,7 @@ function render() {
   $('filter-n').hidden = !active; $('filter-n').textContent = active;
   localStorage.setItem('erasarr-review', JSON.stringify(st));
   ['swipe', 'list', 'small', 'large'].forEach(v => $('v-' + v).classList.toggle('on', view === v));
+  $('refresh-btn').disabled = !!loadingSince;  // one load at a time
   $('swipe-view').hidden = view !== 'swipe'; $('list-view').hidden = view === 'swipe';
   $('list-view').className = view;  // 'list', or 'small'/'large' for posters
   document.querySelectorAll('.list-only').forEach(e => e.hidden = view === 'swipe');
@@ -624,6 +638,7 @@ function swipeBtn(d) {
 
 
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && askClose) return askClose(false);
   if (e.key === 'Escape' && !$('opts').classList.contains('hidden')) return closeOpts();
   if (e.key === 'Escape' && !$('who-modal').classList.contains('hidden')) return $('who-modal').classList.add('hidden');
   if (e.key === 'Escape' && !$('season-modal').classList.contains('hidden')) return seasonPopClose();
@@ -663,10 +678,30 @@ function showOpts() {
   $('exclude-row').hidden = opts.mode !== 'remove';
   $('opts-btn').title = 'Delete options — now: ' + (opts.mode === 'remove' ? 'remove from Radarr/Sonarr' + (opts.exclude ? ' + import list exclusion' : '') : 'delete files + unmonitor');
 }
+// resolves true (OK) or false (Cancel, Esc, click outside)
+function ask(title, text, okLabel) {
+  return new Promise(done => {
+    $('ask-title').textContent = title; $('ask-text').textContent = text; $('ask-ok').textContent = okLabel;
+    const close = r => { $('ask-modal').classList.add('hidden'); askClose = null; done(r); };
+    askClose = close;
+    $('ask-ok').onclick = () => close(true); $('ask-cancel').onclick = () => close(false);
+    $('ask-modal').onclick = e => { if (e.target === $('ask-modal')) close(false); };
+    $('ask-modal').classList.remove('hidden');
+  });
+}
+let askClose = null;
+
+async function turnOff() {
+  if (!(await ask('Turn off Library Review', 'Your saved keep/delete decisions are deleted and it disappears from the menu. Turn it back on under Actions.', 'Turn off'))) return;
+  const r = await fetch('/settings', {method: 'POST', body: new URLSearchParams({action: 'save_review'})});
+  if (!r.ok) return toast('Turning off failed (' + r.status + ')', 'error');
+  location.href = '/';  // the Dashboard, menu entry gone
+}
+
 async function resetDecisions() {
   const list = items.filter(i => i.decision);
   if (!list.length) return toast('No saved decisions', 'info');
-  if (!confirm(`Forget all ${list.length} Keep/Delete decisions? Nothing is deleted; they become undecided again.`)) return;
+  if (!(await ask('Reset all decisions', `Forget all ${list.length} Keep/Delete decisions? Nothing is deleted; they become undecided again.`, 'Reset'))) return;
   await decide(list, null);
   toast(`${list.length} decisions reset`);
 }
@@ -732,7 +767,24 @@ async function doDelete() {
 }
 
 /* ── List ── */
+const SHOW_TABS = [['none', 'Undecided'], ['delete', 'Marked for deletion'], ['keep', 'Kept'], ['decided', 'All decided'], ['all', 'Everything']];
+const SHOW_EMPTY = {delete: 'marked for deletion', keep: 'kept', decided: 'decided'};
+function setShow(v) { $('show').value = v; selected.clear(); page = 0; render(); }
+// ☑ Decisions: shows/hides the buttons; they stay visible while not on Undecided, so that mode can't hide
+let decisionsOpen = false;
+function toggleDecisions() {
+  const open = !(decisionsOpen || $('show').value !== 'none');  // closing = back to Undecided
+  decisionsOpen = open;
+  if (!open) $('show').value = 'none';
+  if (open && view === 'swipe') return setView('list');  // the buttons belong to the list/posters
+  selected.clear(); page = 0; render();
+}
+
 function renderList() {
+  const show = $('show').value;
+  $('show-tabs').hidden = !decisionsOpen && show === 'none';
+  $('dec-btn').classList.toggle('on', !$('show-tabs').hidden);
+  $('show-tabs').innerHTML = SHOW_TABS.map(([v, label]) => `<button class="btn btn-sm${v === show ? ' on' : ''}" onclick="setShow('${v}')">${label}${loadingSince ? '' : ` <span class="n">${filtered(false, v).length}</span>`}</button>`).join('');
   if (loadingSince) { $('rows').innerHTML = loadingHtml(); $('list-count').textContent = ''; return; }
   const list = filtered(false);
   $('list-count').textContent = `${list.length} items · ${fmtSize(sum(list))}`;
@@ -742,7 +794,9 @@ function renderList() {
   $('rows').innerHTML = (view === 'list'
     ? shown.map(i => row(i) + (expanded.has(i.key) ? items.filter(s => s.parent === i.key).map(row).join('') : '')).join('')
     : list.length ? `<div class="tiles">${shown.map(tile).join('')}</div>` : '')
-    || '<div class="muted" style="padding:30px;text-align:center;">Nothing matches these filters</div>';
+    || `<div class="muted" style="padding:30px;text-align:center;">${show === 'none' || show === 'all' ? 'Nothing matches these filters'
+        : `Nothing ${SHOW_EMPTY[show]} yet${$('filter-n').hidden ? '' : ' with these filters'}.`}
+        ${show !== 'none' ? `<div style="margin-top:12px;"><button class="btn btn-ghost btn-sm" onclick="setShow('none')">Back to undecided</button></div>` : ''}</div>`;
   const go = (p, label, title, off) => `<button class="btn btn-ghost btn-sm" title="${title}" ${off ? 'disabled' : `onclick="page = ${p}; renderList(); $('list-view').scrollIntoView()"`}>${label}</button>`;
   $('pager').innerHTML = `${go(0, '⏮', 'First page', page === 0)}${go(page - 1, '‹', 'Previous page', page === 0)}
     <span>Page ${page + 1} of ${pages}</span>${go(page + 1, '›', 'Next page', page >= pages - 1)}${go(pages - 1, '⏭', 'Last page', page >= pages - 1)}
