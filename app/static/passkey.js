@@ -26,7 +26,8 @@ async function passkeyAdd(password, name) {
 document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll("[data-passkey]").forEach(btn => {
     if (!pkSupported) return;
-    btn.closest(".pk-block").hidden = false;
+    const blk = btn.closest(".pk-block") || document.querySelector(".pk-block");
+    if (blk) blk.hidden = false;
     btn.addEventListener("click", async e => {
       e.preventDefault();
       const err = document.getElementById("pk-error");

@@ -74,18 +74,18 @@ body { background: var(--bg); color: var(--text); font-family: var(--sans); font
 /* Sidebar */
 .sidebar {
   position: fixed; top: var(--header-h); bottom: 0; left: 0; width: var(--side-w); z-index: 150;
-  background: var(--chrome); border-right: 1px solid var(--border); overflow-y: auto; transition: transform .2s; display: flex; flex-direction: column;
+  background: var(--chrome); border-right: 1px solid var(--border); overflow-y: auto; overflow-x: hidden; transition: transform .2s, width .2s; display: flex; flex-direction: column;
 }
 .sidebar-nav { flex: 1; padding: 10px 0; }
 .nav-label { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--chrome-muted); padding: 14px 24px 6px; }
 .nav-item {
-  display: flex; align-items: center; gap: 12px; padding: 12px 24px; border-left: 3px solid transparent;
+  display: flex; align-items: center; gap: 12px; padding: 12px 24px; white-space: nowrap; border-left: 3px solid transparent;
   color: var(--chrome-text); text-decoration: none; font-size: 14px;
 }
 .nav-item:hover { color: var(--accent); }
 .nav-item.active { border-left-color: var(--accent); color: var(--accent); background: var(--chrome-active); }
 .nav-icon { vertical-align: -3px; width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-.sidebar-footer { padding: 14px 24px; font-size: 12px; color: var(--chrome-muted); }
+.sidebar-footer { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px 8px 24px; font-size: 12px; color: var(--chrome-muted); }
 
 /* Main + page toolbar */
 .main { margin-left: var(--side-w); padding-top: var(--header-h); min-height: 100vh; min-width: 0; transition: margin-left .2s; }
@@ -385,8 +385,19 @@ details[open] > summary > span:last-child { transform: rotate(180deg); display: 
 .sidebar-toggle { display: none; }
 .sidebar-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 140; }
 .sidebar-backdrop.visible { display: block; }
-body.sidebar-collapsed .sidebar { transform: translateX(calc(-1 * var(--side-w))); }
-body.sidebar-collapsed .main { margin-left: 0; }
+/* Collapsed (desktop): icon-only rail, the label shows as tooltip */
+@media (min-width: 769px) {
+  body.sidebar-collapsed .sidebar, body.sidebar-collapsed .main { --side-w: 60px; }
+  body.sidebar-collapsed .nav-text, body.sidebar-collapsed .sidebar-ver { display: none; }
+  body.sidebar-collapsed .nav-item { justify-content: center; padding: 12px 0; }
+  body.sidebar-collapsed .nav-label { font-size: 0; padding: 0; margin: 10px 14px; border-top: 1px solid var(--border); }
+  body.sidebar-collapsed .sidebar-footer { justify-content: center; padding: 8px 0; }
+  body.sidebar-collapsed .collapse-btn svg { transform: scaleX(-1); }
+}
+/* Theme button: sun in dark mode (switch to light), moon in light mode */
+#theme-btn svg { display: block; }
+.theme-moon, [data-theme="light"] .theme-sun { display: none; }
+[data-theme="light"] .theme-moon { display: block; }
 
 /* App logos (Radarr, Sonarr, Jellyfin, Emby) on a white tile: the Radarr logo is dark, it would vanish on the dark theme */
 .app-icon { width: 22px; height: 22px; padding: 2px; background: #fff; border-radius: 5px; vertical-align: middle; flex-shrink: 0; }
@@ -445,7 +456,7 @@ body.sidebar-collapsed .main { margin-left: 0; }
 </style>
 {% block extra_head %}{% endblock %}
 <script>
-// theme: your choice (☀/☾ button) if you made one, else the device's light/dark setting, also when it changes
+// theme: your choice (sun/moon button) if you made one, else the device's light/dark setting, also when it changes
 var SYS_LIGHT = matchMedia('(prefers-color-scheme: light)');
 document.documentElement.setAttribute('data-theme', localStorage.getItem('erasarr-theme') || (SYS_LIGHT.matches ? 'light' : 'dark'));
 SYS_LIGHT.addEventListener('change', function (e) {
@@ -473,17 +484,16 @@ function toast(msg, kind) {
 <header class="header">
   <button class="header-btn sidebar-toggle" onclick="toggleSidebar()" aria-label="Toggle navigation">☰</button>
   <a class="header-logo" href="{{ url_for('dashboard') }}"><img src="{{ url_for('static', filename='logo.svg') }}" alt="">Erasarr</a>
-  <button class="header-btn desk-only" onclick="toggleSidebar()" title="Show/hide sidebar" aria-label="Collapse sidebar"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="display:block"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path class="side-fill" d="M5.5 7.5h1M5.5 10.5h1M5.5 13.5h1" stroke-linecap="round"/></svg></button>
   <div class="header-spacer"></div>
   <span class="header-user">{{ session.username }}</span>
-  <button class="header-btn" onclick="toggleTheme()" id="theme-btn" title="Toggle light/dark mode" aria-label="Toggle theme">☀</button>
+  <button class="header-btn" onclick="toggleTheme()" id="theme-btn" title="Toggle light/dark mode" aria-label="Toggle theme"><svg class="theme-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="theme-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
   <a class="header-btn" href="{{ url_for('logout') }}" title="Logout" aria-label="Logout"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="display:block"><path d="M12 3v9"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></a>
 </header>
 <div class="sidebar-backdrop" id="sidebar-backdrop" onclick="toggleSidebar()"></div>
 <aside class="sidebar">
   <nav class="sidebar-nav">
     {% from "_icons.html" import icon %}
-    {% macro nav(endpoint, label) %}<a href="{{ url_for(endpoint) }}" class="nav-item {% if request.endpoint == endpoint %}active{% endif %}">{{ icon(endpoint) }} {{ label }}</a>{% endmacro %}
+    {% macro nav(endpoint, label) %}<a href="{{ url_for(endpoint) }}" class="nav-item {% if request.endpoint == endpoint %}active{% endif %}" title="{{ label }}">{{ icon(endpoint) }} <span class="nav-text">{{ label }}</span></a>{% endmacro %}
     {{ nav('dashboard', 'Dashboard') }}
     {% if review_enabled() %}{{ nav('review', 'Library Review') }}{% endif %}
     <div class="nav-label">Settings</div>
@@ -492,11 +502,12 @@ function toast(msg, kind) {
     {{ nav('settings', 'Actions') }}
     {{ nav('change_password', 'Account & 2FA') }}
     <div class="nav-label">Backup</div>
-    <a href="/api/export-config" class="nav-item" onclick="exportConfig();return false;" title="Download config as JSON (optionally password-encrypted)">{{ icon('export') }} Export Config</a>
-    <a href="#" class="nav-item" onclick="document.getElementById('import-file').click();return false;" title="Restore config from JSON">{{ icon('import') }} Import Config</a>
+    <a href="/api/export-config" class="nav-item" onclick="exportConfig();return false;" title="Download config as JSON (optionally password-encrypted)">{{ icon('export') }} <span class="nav-text">Export Config</span></a>
+    <a href="#" class="nav-item" onclick="document.getElementById('import-file').click();return false;" title="Restore config from JSON">{{ icon('import') }} <span class="nav-text">Import Config</span></a>
     <input type="file" id="import-file" accept=".json,application/json" style="display:none" onchange="importConfig(this)">
   </nav>
-  <div class="sidebar-footer">v{{ app_version }}</div>
+  <div class="sidebar-footer"><span class="sidebar-ver">v{{ app_version }}</span>
+    <button class="header-btn desk-only collapse-btn" onclick="toggleSidebar()" title="Collapse/expand sidebar" aria-label="Collapse sidebar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></svg></button></div>
 </aside>
 <div class="modal-overlay hidden" id="pw-modal">
   <div class="modal" style="width:min(420px,92vw);">
@@ -537,8 +548,6 @@ function toast(msg, kind) {
 <script>
 function setThemeIcon() {
   document.getElementById('theme-color').content = document.documentElement.getAttribute('data-theme') === 'light' ? '#ffffff' : '#2a2a2a';
-  var b = document.getElementById('theme-btn');
-  if (b) b.textContent = document.documentElement.getAttribute('data-theme') === 'light' ? '☾' : '☀';
 }
 function toggleTheme() {
   var next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
