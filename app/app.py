@@ -1384,6 +1384,7 @@ def load_library(cfg: dict):
     items, errors, known = [], [], set()  # known: ("imdb"|"tmdb"|"tvdb", id) of everything in Radarr/Sonarr
     item_ids = []  # (item, its ids): to attach who watched it once the media servers are read
     seen = {}      # ("imdb"|"tmdb"|"tvdb", id) → {user: set of watched episodes, or {"movie"}}
+    server_rating = {}  # ("imdb"|"tmdb"|"tvdb", id) → media server rating: for what Radarr/Sonarr has no rating for
     users = set()
     for kind, (cfg_key, client_cls, path) in ARR_KINDS.items():
         for inst in cfg.get(cfg_key, []):
@@ -1401,7 +1402,8 @@ def load_library(cfg: dict):
                 if not size:
                     continue  # nothing on disk, nothing to clean up
                 r = m.get("ratings") or {}
-                rating = (r.get("imdb") or r.get("tmdb") or {}).get("value") if kind == "movie" else r.get("value")
+                # Radarr: imdb is often there with value 0 (new film, no votes yet): first source with a real value
+                rating = next((v for k in ("imdb", "tmdb", "trakt") if (v := (r.get(k) or {}).get("value"))), 0) if kind == "movie" else r.get("value")
                 key = f"{kind}:{inst['id']}:{m['id']}"
                 seasons = [{"key": f"{key}:s{s['seasonNumber']}", "n": s["seasonNumber"], "size": st["sizeOnDisk"],
                             "files": st.get("episodeFileCount", 0), "decision": decided.get(f"{key}:s{s['seasonNumber']}")}
@@ -1428,6 +1430,10 @@ def load_library(cfg: dict):
             errors.append(f"{server.get('name', 'media server')}: {e}")
             continue
         lib_ids = {m["Id"]: {(k.lower(), str(v)) for k, v in (m.get("ProviderIds") or {}).items() if v} for m in data}
+        for m in data:
+            if m.get("CommunityRating"):
+                for i in lib_ids[m["Id"]]:
+                    server_rating.setdefault(i, m["CommunityRating"])
         # who watched what: one request per user, all time (ponytail: no cache, re-read on every library load)
         try:
             for u in client.get_users():
@@ -1468,6 +1474,8 @@ def load_library(cfg: dict):
                 "folder": os.path.dirname(os.path.dirname(path) if kind == "movie" else path.rstrip("/")),
             })
     for n, ids in item_ids:
+        if not items[n]["rating"]:
+            items[n]["rating"] = round(next((server_rating[i] for i in ids if i in server_rating), 0), 1)
         by_user = {}  # an item can be known by several ids (imdb + tmdb): count each episode once
         for i in ids:
             for user, eps in seen.get(i, {}).items():
