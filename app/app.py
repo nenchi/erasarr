@@ -42,7 +42,7 @@ logger = logging.getLogger("erasarr.web")
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 DB_FILE = os.path.join(DATA_DIR, "erasarr.db")
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
-APP_VERSION = "2.3.0"
+APP_VERSION = "2.3.1"
 
 os.makedirs(DATA_DIR, exist_ok=True)
 
@@ -1112,7 +1112,8 @@ def api_toggle_sonarr():
     cfg = load_config()
     for sonarr in cfg.get("sonarr_instances", []):
         if sonarr["id"] == sid:
-            sonarr["enabled"] = not sonarr.get("enabled", True)
+            field = "review_only" if data.get("field") == "review_only" else "enabled"
+            sonarr[field] = not sonarr.get(field, field == "enabled")
             break
     save_config(cfg)
     return jsonify({"ok": True})
@@ -1125,7 +1126,8 @@ def api_toggle_radarr():
     cfg = load_config()
     for r in cfg.get("radarr_instances", []):
         if r.get("id") == rid:
-            r["enabled"] = not r.get("enabled", True)
+            field = "review_only" if data.get("field") == "review_only" else "enabled"
+            r[field] = not r.get(field, field == "enabled")
             break
     save_config(cfg)
     return jsonify({"ok": True})
@@ -1173,6 +1175,7 @@ def api_add_arr():
         "address": data.get("address", "").rstrip("/"),
         "api_key": data.get("api_key", ""),
         "enabled": True,
+        "review_only": bool(data.get("review_only")),
     }
     if arr_type == "sonarr":
         cfg.setdefault("sonarr_instances", []).append(entry)

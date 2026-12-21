@@ -630,14 +630,14 @@ class ErasarrMonitor:
     def _build_radarr_instances(self):
         instances = []
         for cfg in self.config.get("radarr_instances", []):
-            if cfg.get("enabled"):
+            if cfg.get("enabled") and not cfg.get("review_only"):  # review only: Library Review, never automatic cleanup
                 instances.append((cfg, RadarrClient(cfg["address"], cfg["api_key"])))
         return instances
 
     def _build_sonarr_instances(self):
         instances = []
         for cfg in self.config.get("sonarr_instances", []):
-            if cfg.get("enabled"):
+            if cfg.get("enabled") and not cfg.get("review_only"):
                 instances.append((cfg, SonarrClient(cfg["address"], cfg["api_key"])))
         return instances
 

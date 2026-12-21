@@ -35,7 +35,10 @@
 .swipe-card .meta .wbadge { background: rgba(79,156,249,.85); color: #000; font-size: 12px; padding: 2px 8px; border-radius: 99px; }
 .tile .tw { position: absolute; right: 6px; bottom: 6px; }
 .who { list-style: none; max-height: 50vh; overflow-y: auto; }
-.who li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.who li { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.who .wh { display: flex; justify-content: space-between; gap: 16px; }
+.who .wh b { font-weight: 500; overflow-wrap: anywhere; }
+.who .ws { font-size: 11px; color: var(--muted); margin-top: 4px; line-height: 1.6; }
 #status a { color: var(--accent); }
 
 /* Swipe */
@@ -95,6 +98,10 @@
   background: var(--surface); border: 1px solid var(--border); border-bottom: 3px solid var(--border); }
 .tile:hover { border-color: var(--accent); }
 .tile.sel { outline: 2px solid var(--accent); }
+.exp.on { border-color: var(--accent); color: var(--accent); }
+.season-row { display: flex; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border); cursor: pointer; font-size: 13px; }
+.season-row input { width: 16px; height: 16px; accent-color: var(--accent); flex-shrink: 0; }
+.season-row .grow { flex: 1; min-width: 0; }
 .tile.d-delete { border-bottom-color: var(--danger); }
 .tile.d-keep { border-bottom-color: var(--success); }
 .tile img, .tile .noimg { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; background: var(--hover); display: block; }
@@ -289,6 +296,21 @@
   </div>
 </div>
 
+<div class="modal-overlay hidden" id="season-modal" onclick="if (event.target === this) seasonPopClose()">
+  <div class="modal" style="width:min(440px,92vw);">
+    <button class="modal-close" onclick="seasonPopClose()" aria-label="Close">✕</button>
+    <div class="modal-title">Seasons</div>
+    <div id="sp-title" style="margin-bottom:6px;"></div>
+    <div id="sp-list" style="max-height:55vh;overflow-y:auto;"></div>
+    <div class="modal-footer" style="flex-wrap:wrap;">
+      <button class="btn btn-ghost btn-sm" onclick="seasonPopAll()">Select all</button>
+      <span style="flex:1"></span>
+      <button class="btn btn-primary" onclick="seasonPopClose()">Done</button>
+    </div>
+    <div class="opt-note">Selected seasons go into the selection: Keep, Mark delete or Delete now in the bar below.</div>
+  </div>
+</div>
+
 <div class="modal-overlay hidden" id="who-modal" onclick="if (event.target === this) this.classList.add('hidden')">
   <div class="modal" style="width:min(360px,92vw);">
     <button class="modal-close" onclick="$('who-modal').classList.add('hidden')" aria-label="Close">✕</button>
@@ -344,8 +366,8 @@ function whoWatched(e, key) {
   const seasons = s.kind === 'series' ? items.filter(x => x.parent === s.key) : [];
   const prog = (x, u, n) => !n ? '–' : x.kind === 'movie' ? '✓' : finished(x, u) ? (x.kind === 'season' ? '✓' : eps(x, n) + ' ✓') : eps(x, n);
   $('who-list').innerHTML = USERS.map(u => [u, w[u] || 0]).sort((a, b) => b[1] - a[1])
-    .map(([u, n]) => `<li><span>${esc(u)}</span><span class="${n ? '' : 'muted'}" style="text-align:right;">${n ? prog(s, u, n) : 'not watched'}
-      ${n && seasons.length ? `<div class="muted" style="font-size:11px;">${seasons.map(sn => `${sName(sn)} ${prog(sn, u, watchers(sn)[u] || 0)}`).join(' · ')}</div>` : ''}</span></li>`).join('');
+    .map(([u, n]) => `<li><div class="wh"><b>${esc(u)}</b><span class="${n ? '' : 'muted'}" style="white-space:nowrap;">${n ? prog(s, u, n) : 'not watched'}</span></div>
+      ${n && seasons.length ? `<div class="ws">${seasons.map(sn => `${sName(sn)} ${prog(sn, u, watchers(sn)[u] || 0)}`).join(' · ')}</div>` : ''}</li>`).join('');
   $('who-modal').classList.remove('hidden');
 }
 function watchedOk(i, f) {
@@ -501,6 +523,7 @@ async function countdown(box) {
 
 const seasonLabel = sn => `${sn.title.split(' — ')[1]} (${sn.files} files, ${fmtSize(sn.size)})`;
 
+let closePicker = null;  // set while a show's season list is open
 function openSeasons(el, item) {
   busy = true;  // deck frozen while picking
   const box = document.createElement('div');
@@ -511,11 +534,12 @@ function openSeasons(el, item) {
     + `<div class="pick-btns"><button class="btn btn-danger sp-go">🗑 Delete selected</button><button class="btn btn-ghost sp-close">Close</button></div>
        <div style="font-size:11px;color:#aaa;">Files deleted, season unmonitored; the show stays in Sonarr.</div>`;
   el.appendChild(box);
-  box.querySelector('.sp-close').onclick = () => { box.remove(); busy = false; };
+  closePicker = () => { box.remove(); busy = false; closePicker = null; };
+  box.querySelector('.sp-close').onclick = closePicker;
   box.querySelector('.sp-go').onclick = () => {
     const keys = [...box.querySelectorAll('input:checked')].map(i => i.value);
     if (!keys.length) return;
-    box.remove();
+    box.remove(); closePicker = null;
     swipeDelete(el, item, !opts.confirm && opts.countdown, keys);  // one show = one action, like a swipe
   };
 }
@@ -587,6 +611,7 @@ function hint() {
 function closeIntro() { localStorage.setItem('erasarr-swipe-intro', '1'); $('intro-modal').classList.add('hidden'); }
 
 function swipeBtn(d) {
+  if (closePicker) closePicker();  // Keep/Delete with the season list open: acts on the whole show
   const top = $('deck').lastElementChild, item = filtered(true)[0];
   if (item && top.classList.contains('swipe-card')) fly(top, item, d);
 }
@@ -594,10 +619,13 @@ function swipeBtn(d) {
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('opts').classList.contains('hidden')) return closeOpts();
+  if (e.key === 'Escape' && !$('who-modal').classList.contains('hidden')) return $('who-modal').classList.add('hidden');
+  if (e.key === 'Escape' && !$('season-modal').classList.contains('hidden')) return seasonPopClose();
   if (view !== 'swipe' || e.target.matches('input, select, textarea') || document.querySelector('.modal-overlay:not(.hidden)')) return;
   if (e.key === 'ArrowLeft') swipeBtn('delete');
   else if (e.key === 'ArrowRight') swipeBtn('keep');
   else if (e.key === 'Escape' && cancelDelete) cancelDelete();
+  else if (e.key === 'Escape' && closePicker) closePicker();
 });
 
 /* ── Decisions + delete ── */
@@ -711,6 +739,25 @@ function renderList() {
   updateBulk();
 }
 
+// poster views: a show's seasons in a popup; ticking one selects it (the bar below acts on the selection)
+let spShow = null;
+function seasonPop(e, key) {
+  e.preventDefault(); e.stopPropagation();
+  spShow = items.find(i => i.key === key);
+  $('sp-title').innerHTML = `<b>${esc(spShow.title)}</b> <span class="muted">${esc(spShow.year)}</span>`;
+  $('sp-list').innerHTML = items.filter(s => s.parent === key).map(sn => `<label class="season-row">
+      <input type="checkbox" data-key="${esc(sn.key)}" ${selected.has(sn.key) ? 'checked' : ''}>
+      <span class="grow">${esc(seasonLabel(sn))}</span>${watchBadge(sn)}
+      ${sn.decision === 'delete' ? '<span class="badge badge-red">Delete</span>' : sn.decision === 'keep' ? '<span class="badge badge-green">Keep</span>' : ''}</label>`).join('');
+  $('season-modal').classList.remove('hidden');
+}
+$('sp-list').onchange = e => { const k = e.target.dataset.key; e.target.checked ? selected.add(k) : selected.delete(k); };
+function seasonPopAll() {
+  items.filter(sn => sn.parent === spShow.key).forEach(sn => selected.add(sn.key));
+  $('sp-list').querySelectorAll('input').forEach(c => c.checked = true);
+}
+function seasonPopClose() { $('season-modal').classList.add('hidden'); spShow = null; renderList(); }
+
 function toggleSeasons(e, key) { e.preventDefault(); expanded.has(key) ? expanded.delete(key) : expanded.add(key); renderList(); }
 
 function row(i) {
@@ -731,12 +778,15 @@ function row(i) {
 // poster tile; a season (listed on its own under Marked/Kept) shows its show's poster
 function tile(i) {
   const poster = i.poster || items.find(p => p.key === i.parent)?.poster;
+  const nSeasons = i.kind === 'series' ? items.filter(s => s.parent === i.key).length : 0;
+  const nSel = nSeasons ? items.filter(s => s.parent === i.key && selected.has(s.key)).length : 0;
   return `<label class="tile ${selected.has(i.key) ? 'sel' : ''} d-${i.decision}" title="${esc(i.title)}">
       <input type="checkbox" data-key="${esc(i.key)}" ${selected.has(i.key) ? 'checked' : ''}>
       <div class="pimg">${poster ? `<img loading="lazy" src="${esc(poster)}" alt="">` : '<div class="noimg"></div>'}
         ${i.quality ? `<span class="tq">${esc(i.quality)}</span>` : ''}<span class="tw">${watchBadge(i)}</span></div>
       <span class="tdec">${i.decision === 'delete' ? '<span class="badge badge-red">Delete</span>' : i.decision === 'keep' ? '<span class="badge badge-green">Keep</span>' : ''}</span>
       <div class="tt"><b>${esc(i.title)}</b><span class="muted">${esc([i.year, i.size ? fmtSize(i.size) : ''].filter(Boolean).join(' · '))}</span>
+        ${nSeasons ? `<button class="exp${nSel ? ' on' : ''}" style="margin:4px 0 0;display:block;" onclick="seasonPop(event, '${esc(i.key)}')">${nSeasons} season${nSeasons > 1 ? 's' : ''}${nSel ? ` · ${nSel} selected` : ''}</button>` : ''}
         <div class="more">★ ${i.rating || '–'} ${statusBadge(i)}${i.noarr ? ` <span class="badge badge-warn">${noArr(i)}</span>` : ''}</div></div>
     </label>`;
 }

@@ -387,6 +387,18 @@ def monitor(cfg):
     ok(any(p.startswith("/Users/alice/Items") for p, _ in calls["jellyfin"]) and any(p.startswith("/Items?") for p, _ in calls["emby"]),
        "dry run read Jellyfin and Emby watch history")
 
+    # review only (Radarr + Sonarr): Library Review only, a live run leaves both alone; switched off again for the rest
+    for kind, iid in (("radarr", "r1"), ("sonarr", "n1")):
+        call(f"/api/toggle-{kind}", json_body={"id": iid, "field": "review_only"})
+    ok(all(i.get("review_only") for k in ("radarr_instances", "sonarr_instances") for i in json.loads(call("/api/export-config")[1])[k]),
+       "review only: switched on for Radarr + Sonarr")
+    call("/run", {"dry_run": "0"})
+    ok(not changes("radarr") and not changes("sonarr"), "review only: live run changes nothing in Radarr or Sonarr")
+    for kind, iid in (("radarr", "r1"), ("sonarr", "n1")):
+        call(f"/api/toggle-{kind}", json_body={"id": iid, "field": "review_only"})
+    ok(not any(i.get("review_only") for k in ("radarr_instances", "sonarr_instances") for i in json.loads(call("/api/export-config")[1])[k])
+       and all(i["enabled"] for i in json.loads(call("/api/export-config")[1])["radarr_instances"]), "review only: off again, instances still enabled")
+
     ok(call("/run", {"dry_run": "0"})[0] == 302, "live run")
     deleted = {p for app, m, p in writes if m == "DELETE"}
     # movies: Matrix (Jellyfin) + Inception (Emby) processed, Dune waits for the delay
@@ -654,6 +666,9 @@ def review():
     ok("media:s1:x1" in lib and lib["media:s1:x1"]["noarr"] and lib["media:s1:x1"]["folder"] == "/media/home"
        and not [k for k in lib if k.startswith("media:") and k != "media:s1:x1"], "library: Jellyfin movie not in Radarr listed, Matrix not twice")
     ok(json.loads(body)["errors"] == [], "library: no errors")
+    call("/api/toggle-radarr", json_body={"id": "r1", "field": "review_only"})
+    ok("movie:r1:1" in {i["key"] for i in json.loads(call("/api/library")[1])["items"]}, "review only: Radarr still in Library Review")
+    call("/api/toggle-radarr", json_body={"id": "r1", "field": "review_only"})
     ok(lib["movie:r1:1"]["watched"] == {"alice": 1} and lib["movie:r1:2"]["watched"] == {"bob": 1}
        and lib["series:n1:1"]["watched"] == {"alice": 4} and lib["media:s1:x1"]["watched"] == {}
        and json.loads(body)["users"] == ["alice", "bob"], "library: who watched it, per Jellyfin/Emby user (movies, episodes of a show)")
