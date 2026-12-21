@@ -35,7 +35,10 @@
 .swipe-card .meta .wbadge { background: rgba(79,156,249,.85); color: #000; font-size: 12px; padding: 2px 8px; border-radius: 99px; }
 .tile .tw { position: absolute; right: 6px; bottom: 6px; }
 .who { list-style: none; max-height: 50vh; overflow-y: auto; }
-.who li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.who li { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.who .wh { display: flex; justify-content: space-between; gap: 16px; }
+.who .wh b { font-weight: 500; overflow-wrap: anywhere; }
+.who .ws { font-size: 11px; color: var(--muted); margin-top: 4px; line-height: 1.6; }
 #status a { color: var(--accent); }
 
 /* Swipe */
@@ -344,8 +347,8 @@ function whoWatched(e, key) {
   const seasons = s.kind === 'series' ? items.filter(x => x.parent === s.key) : [];
   const prog = (x, u, n) => !n ? '–' : x.kind === 'movie' ? '✓' : finished(x, u) ? (x.kind === 'season' ? '✓' : eps(x, n) + ' ✓') : eps(x, n);
   $('who-list').innerHTML = USERS.map(u => [u, w[u] || 0]).sort((a, b) => b[1] - a[1])
-    .map(([u, n]) => `<li><span>${esc(u)}</span><span class="${n ? '' : 'muted'}" style="text-align:right;">${n ? prog(s, u, n) : 'not watched'}
-      ${n && seasons.length ? `<div class="muted" style="font-size:11px;">${seasons.map(sn => `${sName(sn)} ${prog(sn, u, watchers(sn)[u] || 0)}`).join(' · ')}</div>` : ''}</span></li>`).join('');
+    .map(([u, n]) => `<li><div class="wh"><b>${esc(u)}</b><span class="${n ? '' : 'muted'}" style="white-space:nowrap;">${n ? prog(s, u, n) : 'not watched'}</span></div>
+      ${n && seasons.length ? `<div class="ws">${seasons.map(sn => `${sName(sn)} ${prog(sn, u, watchers(sn)[u] || 0)}`).join(' · ')}</div>` : ''}</li>`).join('');
   $('who-modal').classList.remove('hidden');
 }
 function watchedOk(i, f) {
