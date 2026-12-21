@@ -136,6 +136,7 @@ class EmbyClient:
                 "watched_at": watched_at,
                 "user_id": user_id,
                 "item_id": item.get("Id"),
+                "series_id": item.get("SeriesId"),
                 "path": item.get("Path"),
             })
         return items
@@ -234,6 +235,7 @@ class JellyfinClient(EmbyClient):
                 "watched_at": watched_at,
                 "user_id": user_id,
                 "item_id": item.get("Id"),
+                "series_id": item.get("SeriesId"),
                 "path": item.get("Path"),
             })
         return items
