@@ -282,7 +282,8 @@ input:checked + .toggle-track::after { transform: translateX(20px); }
 /* Run log collapsible */
 details > summary { outline: none; }
 details > summary::-webkit-details-marker { display: none; }
-details[open] > summary > span:last-child { transform: rotate(180deg); display: inline-block; }
+details > summary > .chev { display: inline-block; transition: transform .2s; }
+details[open] > summary > .chev { transform: rotate(180deg); }  /* only the arrow: a badge last in a summary stays upright */
 
 /* Divider */
 .divider { border: none; border-top: 1px solid var(--border); margin: 24px 0; }

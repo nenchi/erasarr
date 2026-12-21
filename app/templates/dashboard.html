@@ -250,7 +250,7 @@ function showRunOverlay(mode) {
             <span class="col-hide-mobile badge badge-gray" style="font-size:10px;">manual</span>
           {% endif %}
         </span>
-        <span style="font-size:11px;color:var(--muted);flex-shrink:0;">▾</span>
+        <span class="chev" style="font-size:11px;color:var(--muted);flex-shrink:0;">▾</span>
       </summary>
       <div style="padding:12px 14px;border-top:1px solid var(--border);display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
         {% if not rs.get('use_global', true) %}
@@ -418,7 +418,7 @@ function showRunOverlay(mode) {
         {% if errors %}
         <span class="badge badge-red" style="font-size:10px;">{{ errors|length }} error(s)</span>
         {% endif %}
-        <span style="margin-left:auto;font-size:11px;color:var(--muted);">▾</span>
+        <span class="chev" style="margin-left:auto;font-size:11px;color:var(--muted);">▾</span>
       </summary>
       <div class="log-box" style="border-radius:0;border:none;max-height:400px;overflow-y:auto;">
         {% for entry in run.entries %}
