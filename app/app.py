@@ -1432,6 +1432,8 @@ def load_library(cfg: dict):
                     if w["type"] == "Movie":
                         ids = lib_ids.get(w["item_id"]) or ({("imdb", w["imdb_id"])} if w["imdb_id"] else set())
                         ep = "movie"
+                    elif not w.get("path"):
+                        continue  # "missing" placeholder of a deleted episode: no file, but the played mark can stay on it
                     else:
                         tvdb = w.get("series_tvdb_id")
                         ids = lib_ids.get(w.get("series_id")) or ({("tvdb", str(tvdb))} if tvdb else set())

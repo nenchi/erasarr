@@ -686,7 +686,8 @@ def review():
 
     ok([s["n"] for s in lib["series:n1:10"]["seasons"]] == [1, 2] and lib["series:n1:10"]["status"] == "ended",
        "library: Show J lists its seasons on disk + its status")
-    ok([x["watched"] for x in lib["series:n1:10"]["seasons"]] == [{"alice": 3}, {}], "library: watched per season (alice: S1 3 episodes, S2 none)")
+    # alice played S1E2-E4 of Show J; only E2 still has a file in Jellyfin (E3/E4: placeholders without a path, not counted)
+    ok([x["watched"] for x in lib["series:n1:10"]["seasons"]] == [{"alice": 1}, {}], "library: watched per season, episodes without a file left out")
     n = len(writes)
     for e in (1001, 1002):
         sonarr_episodes[e]["monitored"] = True
