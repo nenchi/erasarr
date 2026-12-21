@@ -61,26 +61,53 @@
     {% if passkeys %}<span class="badge badge-green">{{ passkeys|length }}</span>{% else %}<span class="badge badge-gray">None</span>{% endif %}</div>
   <p class="form-hint" style="margin-bottom:14px;">Log in with your phone, computer or security key instead of the password, or use it instead of the code on the 2FA page. A passkey works only on the address it was added on ({{ host }} now): add one per address you use.</p>
   {% for p in passkeys %}
-  <form method="POST" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">
-    <input type="hidden" name="action" value="passkey_delete"><input type="hidden" name="id" value="{{ p.id }}">
-    <div style="flex:1;min-width:160px;"><strong>{{ p.name }}</strong>
+  <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;">
+    <div style="flex:1;min-width:0;"><strong>{{ p.name }}</strong>
       <div class="form-hint">{{ p.rp_id }} · added {{ p.created_at[:10] }}{% if p.last_used %} · last used {{ p.last_used[:10] }}{% endif %}</div></div>
-    <input class="form-input" style="width:160px;" type="password" name="current_password" placeholder="Password" autocomplete="current-password" required>
-    <button type="submit" class="btn btn-danger btn-sm">Remove</button>
-  </form>
+    <button type="button" class="btn btn-danger btn-sm" data-pk-remove="{{ p.id }}" data-pk-name="{{ p.name }}" onclick="pkAsk(this)">Remove</button>
+  </div>
   {% endfor %}
   <div class="pk-block" hidden>
-    <form onsubmit="return false">
-      <div class="form-row">
-        <div class="form-group"><label class="form-label">Name</label>
-          <input class="form-input" name="pk_name" placeholder="e.g. Phone" maxlength="60"></div>
-        <div class="form-group"><label class="form-label">Current Password</label>
-          <input class="form-input" type="password" name="current_password" autocomplete="current-password" required></div>
+    <button type="button" class="btn btn-primary" onclick="pkAsk(null)">Add passkey for {{ host }}</button>
+  </div>
+  <!-- password asked when a button is pressed -->
+  <div class="modal-overlay hidden" id="pk-modal" onclick="if (event.target === this) pkClose()">
+    <form class="modal" method="POST" id="pk-form" style="width:min(400px,92vw);">
+      <div class="modal-title" id="pk-title"></div>
+      <input type="hidden" name="action" value="passkey_delete"><input type="hidden" name="id">
+      <div class="form-group" id="pk-name-row"><label class="form-label">Name</label>
+        <input class="form-input" name="pk_name" placeholder="e.g. Phone" maxlength="60"></div>
+      <div class="form-group"><label class="form-label">Current password</label>
+        <input class="form-input" type="password" name="current_password" autocomplete="current-password" required></div>
+      <div id="pk-error" class="flash flash-error" hidden></div>
+      <div class="modal-footer">
+        <button type="submit" class="btn btn-danger" id="pk-remove">Remove</button>
+        <button type="button" class="btn btn-primary" id="pk-add" data-passkey="add">Add passkey</button>
+        <button type="button" class="btn btn-ghost" onclick="pkClose()">Cancel</button>
       </div>
-      <button class="btn btn-primary" data-passkey="add">Add passkey for {{ host }}</button>
     </form>
   </div>
-  <div id="pk-error" class="flash flash-error" style="margin:14px 0 0;" hidden></div>
+<script>
+function pkAsk(btn) {  // btn = Remove button of a passkey, null = add
+  const f = document.getElementById('pk-form');
+  f.reset();
+  f.dataset.mode = btn ? 'remove' : 'add';
+  f.elements.id.value = btn ? btn.dataset.pkRemove : '';
+  document.getElementById('pk-title').textContent = btn ? 'Remove passkey "' + btn.dataset.pkName + '"' : 'Add passkey for {{ host }}';
+  document.getElementById('pk-name-row').hidden = !!btn;
+  document.getElementById('pk-remove').hidden = !btn;
+  document.getElementById('pk-add').hidden = !!btn;
+  document.getElementById('pk-error').hidden = true;
+  document.getElementById('pk-modal').classList.remove('hidden');
+  f.elements[btn ? 'current_password' : 'pk_name'].focus();
+}
+function pkClose() { document.getElementById('pk-modal').classList.add('hidden'); }
+// Enter in add mode: run the passkey add, not the remove POST
+document.getElementById('pk-form').addEventListener('submit', e => {
+  if (e.currentTarget.dataset.mode === 'add') { e.preventDefault(); document.getElementById('pk-add').click(); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') pkClose(); });
+</script>
   <noscript><p class="form-hint">Passkeys need JavaScript.</p></noscript>
 </div>
 <script src="{{ url_for('static', filename='passkey.js') }}"></script>
