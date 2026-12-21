@@ -34,7 +34,7 @@ if (/\{[{%#]/.test(js0)) { console.log('FAIL: Jinja syntax ({{ {% {#) inside the
 const assert = require('assert');
 async function reviewChecks() {
   eval(src.split('<script>')[1].split('</script>')[0] + `
-  ;globalThis.T = { filtered, setView, saveOpts, renderList, paging: (n, p) => { perPage = n; page = p; }, swipeDelete, fly, dropDeleted, stats, get items() { return items; }, opts, askDelete, bulk, selected, cancel: () => cancelDelete && cancelDelete(), get confirmed() { return confirmed; }, setUsers: u => USERS = u };`);
+  ;globalThis.T = { filtered, setView, saveOpts, renderList, paging: (n, p) => { perPage = n; page = p; }, swipeDelete, fly, dropDeleted, stats, get items() { return items; }, opts, askDelete, bulk, selected, cancel: () => cancelDelete && cancelDelete(), get confirmed() { return confirmed; }, setUsers: u => USERS = u, openSeasons, swipeBtn };`);
   await new Promise(r => setImmediate(r));
   const t = T, keys = l => l.map(i => i.key);
   assert.deepStrictEqual(keys(t.filtered(true)), ['movie:r1:1', 'series:n1:5', 'movie:r1:2', 'media:s1:x'], 'deck: undecided, largest first, no seasons');
@@ -114,6 +114,14 @@ async function reviewChecks() {
   assert.ok(toasts.some(([k, m]) => k === 'success' && m === 'Deleted 2 items — 4.7 GB freed'), 'toast: count + freed (' + JSON.stringify(toasts.at(-1)) + ')');
   // several items → confirmation modal, no delete call yet
   const n = posts.length; t.askDelete([{ key: 'a', title: 'A', year: '', size: 1 }, { key: 'b', title: 'B', year: '', size: 1 }]); assert.strictEqual(posts.length, n, 'multi delete waits for confirmation');
+  // season list open (tapped a show, picked nothing): Keep still works, it closes the list and keeps the show
+  mk('watched').value = ''; mk('show').value = 'none';
+  t.items.push({ key: 'series:k:1', kind: 'series', title: 'K', genres: [], rating: 5, size: 9e12, added: '', folder: '/tv' });
+  const top = t.filtered(true)[0], np = posts.length;
+  t.openSeasons(mk('card9'), top);
+  t.swipeBtn('keep');
+  await new Promise(r => setImmediate(r));
+  assert.ok(posts.slice(np).some(([u, b]) => u === '/api/decisions' && b.decision === 'keep' && b.items[0].key === top.key), 'keep with the season list open');
   // watched filter: someone / nobody / everyone finished / one user; a show counts as finished at all its episodes
   t.setUsers(['anna', 'ivo']);
   t.items.length = 0;

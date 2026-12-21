@@ -504,6 +504,7 @@ async function countdown(box) {
 
 const seasonLabel = sn => `${sn.title.split(' — ')[1]} (${sn.files} files, ${fmtSize(sn.size)})`;
 
+let closePicker = null;  // set while a show's season list is open
 function openSeasons(el, item) {
   busy = true;  // deck frozen while picking
   const box = document.createElement('div');
@@ -514,11 +515,12 @@ function openSeasons(el, item) {
     + `<div class="pick-btns"><button class="btn btn-danger sp-go">🗑 Delete selected</button><button class="btn btn-ghost sp-close">Close</button></div>
        <div style="font-size:11px;color:#aaa;">Files deleted, season unmonitored; the show stays in Sonarr.</div>`;
   el.appendChild(box);
-  box.querySelector('.sp-close').onclick = () => { box.remove(); busy = false; };
+  closePicker = () => { box.remove(); busy = false; closePicker = null; };
+  box.querySelector('.sp-close').onclick = closePicker;
   box.querySelector('.sp-go').onclick = () => {
     const keys = [...box.querySelectorAll('input:checked')].map(i => i.value);
     if (!keys.length) return;
-    box.remove();
+    box.remove(); closePicker = null;
     swipeDelete(el, item, !opts.confirm && opts.countdown, keys);  // one show = one action, like a swipe
   };
 }
@@ -590,6 +592,7 @@ function hint() {
 function closeIntro() { localStorage.setItem('erasarr-swipe-intro', '1'); $('intro-modal').classList.add('hidden'); }
 
 function swipeBtn(d) {
+  if (closePicker) closePicker();  // Keep/Delete with the season list open: acts on the whole show
   const top = $('deck').lastElementChild, item = filtered(true)[0];
   if (item && top.classList.contains('swipe-card')) fly(top, item, d);
 }
@@ -601,6 +604,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') swipeBtn('delete');
   else if (e.key === 'ArrowRight') swipeBtn('keep');
   else if (e.key === 'Escape' && cancelDelete) cancelDelete();
+  else if (e.key === 'Escape' && closePicker) closePicker();
 });
 
 /* ── Decisions + delete ── */
