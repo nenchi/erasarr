@@ -654,6 +654,9 @@ def review():
     ok("media:s1:x1" in lib and lib["media:s1:x1"]["noarr"] and lib["media:s1:x1"]["folder"] == "/media/home"
        and not [k for k in lib if k.startswith("media:") and k != "media:s1:x1"], "library: Jellyfin movie not in Radarr listed, Matrix not twice")
     ok(json.loads(body)["errors"] == [], "library: no errors")
+    ok(lib["movie:r1:1"]["watched"] == {"alice": 1} and lib["movie:r1:2"]["watched"] == {"bob": 1}
+       and lib["series:n1:1"]["watched"] == {"alice": 4} and lib["media:s1:x1"]["watched"] == {}
+       and json.loads(body)["users"] == ["alice", "bob"], "library: who watched it, per Jellyfin/Emby user (movies, episodes of a show)")
     ok(call(lib["media:s1:x1"]["poster"])[0] == 200, "media server poster through Erasarr")
     ok(json.loads(call("/api/review/delete", json_body={"keys": ["media:s1:x1"]})[1])["ok"]
        and ("jellyfin", "DELETE", "/Items/x1") in writes, "not in Radarr: deleted on Jellyfin")
@@ -683,6 +686,8 @@ def review():
 
     ok([s["n"] for s in lib["series:n1:10"]["seasons"]] == [1, 2] and lib["series:n1:10"]["status"] == "ended",
        "library: Show J lists its seasons on disk + its status")
+    # alice played S1E2-E4 of Show J; only E2 still has a file in Jellyfin (E3/E4: placeholders without a path, not counted)
+    ok([x["watched"] for x in lib["series:n1:10"]["seasons"]] == [{"alice": 1}, {}], "library: watched per season, episodes without a file left out")
     n = len(writes)
     for e in (1001, 1002):
         sonarr_episodes[e]["monitored"] = True

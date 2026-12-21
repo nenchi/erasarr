@@ -34,7 +34,7 @@ if (/\{[{%#]/.test(js0)) { console.log('FAIL: Jinja syntax ({{ {% {#) inside the
 const assert = require('assert');
 async function reviewChecks() {
   eval(src.split('<script>')[1].split('</script>')[0] + `
-  ;globalThis.T = { filtered, setView, saveOpts, renderList, paging: (n, p) => { perPage = n; page = p; }, swipeDelete, fly, dropDeleted, stats, get items() { return items; }, opts, askDelete, bulk, selected, cancel: () => cancelDelete && cancelDelete(), get confirmed() { return confirmed; } };`);
+  ;globalThis.T = { filtered, setView, saveOpts, renderList, paging: (n, p) => { perPage = n; page = p; }, swipeDelete, fly, dropDeleted, stats, get items() { return items; }, opts, askDelete, bulk, selected, cancel: () => cancelDelete && cancelDelete(), get confirmed() { return confirmed; }, setUsers: u => USERS = u };`);
   await new Promise(r => setImmediate(r));
   const t = T, keys = l => l.map(i => i.key);
   assert.deepStrictEqual(keys(t.filtered(true)), ['movie:r1:1', 'series:n1:5', 'movie:r1:2', 'media:s1:x'], 'deck: undecided, largest first, no seasons');
@@ -114,6 +114,20 @@ async function reviewChecks() {
   assert.ok(toasts.some(([k, m]) => k === 'success' && m === 'Deleted 2 items — 4.7 GB freed'), 'toast: count + freed (' + JSON.stringify(toasts.at(-1)) + ')');
   // several items → confirmation modal, no delete call yet
   const n = posts.length; t.askDelete([{ key: 'a', title: 'A', year: '', size: 1 }, { key: 'b', title: 'B', year: '', size: 1 }]); assert.strictEqual(posts.length, n, 'multi delete waits for confirmation');
+  // watched filter: someone / nobody / everyone finished / one user; a show counts as finished at all its episodes
+  t.setUsers(['anna', 'ivo']);
+  t.items.length = 0;
+  t.items.push({ key: 'movie:w:1', kind: 'movie', title: 'W1', genres: [], rating: 5, size: 3, added: '', watched: { anna: 1, ivo: 1 } },
+               { key: 'series:w:2', kind: 'series', title: 'W2', genres: [], rating: 5, size: 2, added: '', episodes: 10, watched: { anna: 10, ivo: 4 } },
+               { key: 'movie:w:3', kind: 'movie', title: 'W3', genres: [], rating: 5, size: 1, added: '', watched: {} });
+  const w = f => { mk('watched').value = f; return keys(t.filtered(true)); };
+  assert.deepStrictEqual([w('_any'), w('_none'), w('_all'), w('ivo')], [['movie:w:1', 'series:w:2'], ['movie:w:3'], ['movie:w:1'], ['movie:w:1', 'series:w:2']], 'watched filter');
+  mk('show').value = 'delete';  // seasons are listed on their own there: filtered by their own numbers
+  t.items.push({ key: 'series:w:2:s1', parent: 'series:w:2', kind: 'season', n: 1, files: 4, title: 'W2 — Season 1', genres: [], rating: 5, size: 1, added: '', decision: 'delete', watched: { anna: 4, ivo: 4 } },
+               { key: 'series:w:2:s2', parent: 'series:w:2', kind: 'season', n: 2, files: 6, title: 'W2 — Season 2', genres: [], rating: 5, size: 1, added: '', decision: 'delete', watched: { anna: 6 } });
+  mk('watched').value = '_all'; assert.deepStrictEqual(keys(t.filtered(false)), ['series:w:2:s1'], 'watched filter on seasons: everyone finished S1 only');
+  mk('show').value = 'none';
+  mk('watched').value = '';
   console.log('ok   review.html: filters, swipe delete, seasons, countdown, stats, toasts');
 }
 

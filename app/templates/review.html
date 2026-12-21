@@ -28,6 +28,14 @@
   background: rgba(240,80,80,.1); border: 1px solid rgba(240,80,80,.35); border-radius: 4px; }
 .marked b { color: var(--danger); }
 .muted { color: var(--muted); }
+/* who watched it (Jellyfin/Emby): eye badge, click → names */
+.wbadge { display: inline-flex; align-items: center; gap: 4px; border: 0; cursor: pointer; font-family: inherit; vertical-align: middle; }
+.wbadge:hover { filter: brightness(1.3); }
+.wbadge svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.swipe-card .meta .wbadge { background: rgba(79,156,249,.85); color: #000; font-size: 12px; padding: 2px 8px; border-radius: 99px; }
+.tile .tw { position: absolute; right: 6px; bottom: 6px; }
+.who { list-style: none; max-height: 50vh; overflow-y: auto; }
+.who li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 #status a { color: var(--accent); }
 
 /* Swipe */
@@ -163,6 +171,8 @@
     <option value="continuing">Continuing</option><option value="ended">Ended</option><option value="upcoming">Upcoming</option></select></label>
   <label>Genre <select class="form-select" id="genre"><option value="">Any</option></select></label>
   <label>Exclude genre <select class="form-select" id="xgenre"><option value="">None</option></select></label>
+  <label id="watched-f" hidden>Watched by <select class="form-select" id="watched"><option value="">Any</option>
+    <option value="_any">Someone</option><option value="_none">Nobody</option><option value="_all">Everyone (finished)</option></select></label>
   <label>Min rating <select class="form-select" id="rating">
     <option value="0">Any</option>{% for r in range(4, 10) %}<option value="{{ r }}">★ {{ r }}+</option>{% endfor %}</select></label>
   <label>Max rating <select class="form-select" id="maxrating">
@@ -172,7 +182,7 @@
   <label>Sort <select class="form-select" id="sort">
     <option value="size">Largest first</option><option value="sizeAsc">Smallest first</option>
     <option value="rating">Lowest rated first</option><option value="added">Oldest added first</option>
-    <option value="year">Oldest release first</option><option value="title">Title</option></select></label>
+    <option value="year">Oldest release first</option><option value="watched">Most watched first</option><option value="title">Title</option></select></label>
   <label class="list-only">Show <select class="form-select" id="show">
     <option value="none">Undecided</option><option value="delete">Marked for deletion</option>
     <option value="keep">Kept</option><option value="all">All</option></select></label>
@@ -279,6 +289,15 @@
   </div>
 </div>
 
+<div class="modal-overlay hidden" id="who-modal" onclick="if (event.target === this) this.classList.add('hidden')">
+  <div class="modal" style="width:min(360px,92vw);">
+    <button class="modal-close" onclick="$('who-modal').classList.add('hidden')" aria-label="Close">✕</button>
+    <div class="modal-title">Watched by</div>
+    <div id="who-title" style="margin-bottom:10px;"></div>
+    <ul class="who" id="who-list"></ul>
+  </div>
+</div>
+
 <div class="modal-overlay hidden" id="del-modal">
   <div class="modal">
     <div class="modal-title" style="color:var(--danger)">Delete from disk</div>
@@ -298,9 +317,45 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '
 const fmtSize = n => { const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']; let i = 0; while (n >= 1024 && i < 5) { n /= 1024; i++; } return n.toFixed(i > 2 ? 1 : 0) + ' ' + u[i]; };
 const KIND = {movie: 'Movie', series: 'Series', season: 'Season'};  // a lookup, not an inline object: two opening braces would be read by Jinja
 const sum = list => list.reduce((a, i) => a + i.size, 0);
-const FIELDS = ['source', 'folder', 'status', 'kind', 'genre', 'xgenre', 'rating', 'maxrating', 'yfrom', 'yto', 'sort', 'show', 'q'];
+const FIELDS = ['source', 'folder', 'status', 'kind', 'genre', 'xgenre', 'watched', 'rating', 'maxrating', 'yfrom', 'yto', 'sort', 'show', 'q'];
 const saved = JSON.parse(localStorage.getItem('erasarr-review') || '{}');
-let items = [], selected = new Set(), pending = [], expanded = new Set();
+let items = [], selected = new Set(), pending = [], expanded = new Set(), USERS = [];  // USERS: Jellyfin/Emby users
+
+/* ── Watched (Jellyfin/Emby, per user): a show counts all its episodes, a season its own */
+const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const watchers = i => i.watched || {};
+const total = i => i.kind === 'season' ? i.files : i.kind === 'series' ? i.episodes : 0;  // episode files on disk
+// finished: a movie played; a show/season with every episode on disk played (count unknown: any)
+const finished = (i, user) => { const n = watchers(i)[user] || 0; return total(i) ? n >= total(i) : n > 0; };
+const eps = (s, n) => total(s) ? `${Math.min(n, total(s))}/${total(s)}` : `${n} ep${n > 1 ? 's' : ''}`;
+const sName = sn => sn.n ? 'S' + sn.n : 'Specials';
+function watchBadge(s) {
+  const w = Object.entries(watchers(s));
+  if (!w.length) return '';
+  // one user: what they watched; several: how many users, the names are one click away
+  const label = USERS.length > 1 ? w.length : s.kind === 'movie' ? 'Watched' : eps(s, w[0][1]);
+  const tip = USERS.length > 1 ? `Watched by ${w.length} of ${USERS.length} users — click for names` : 'Watched';
+  return `<button type="button" class="badge badge-blue wbadge" title="${tip}" onclick="whoWatched(event, '${esc(s.key)}')">${EYE}${label}</button>`;
+}
+function whoWatched(e, key) {
+  e.preventDefault(); e.stopPropagation();
+  const s = items.find(i => i.key === key), w = s.watched || {};
+  $('who-title').innerHTML = `<b>${esc(s.title)}</b> <span class="muted">${esc(s.year)}</span>`;
+  const seasons = s.kind === 'series' ? items.filter(x => x.parent === s.key) : [];
+  const prog = (x, u, n) => !n ? '–' : x.kind === 'movie' ? '✓' : finished(x, u) ? (x.kind === 'season' ? '✓' : eps(x, n) + ' ✓') : eps(x, n);
+  $('who-list').innerHTML = USERS.map(u => [u, w[u] || 0]).sort((a, b) => b[1] - a[1])
+    .map(([u, n]) => `<li><span>${esc(u)}</span><span class="${n ? '' : 'muted'}" style="text-align:right;">${n ? prog(s, u, n) : 'not watched'}
+      ${n && seasons.length ? `<div class="muted" style="font-size:11px;">${seasons.map(sn => `${sName(sn)} ${prog(sn, u, watchers(sn)[u] || 0)}`).join(' · ')}</div>` : ''}</span></li>`).join('');
+  $('who-modal').classList.remove('hidden');
+}
+function watchedOk(i, f) {
+  if (!f) return true;
+  const w = Object.keys(watchers(i));
+  if (f === '_any') return w.length > 0;
+  if (f === '_none') return !w.length;
+  if (f === '_all') return USERS.length > 0 && USERS.every(u => finished(i, u));
+  return w.includes(f);
+}
 // big libraries: list/posters show one page; select-all and totals still cover the whole filtered list
 let page = 0, perPage = +saved.perPage || 100;
 // a show and one of its seasons both picked: the show covers the season
@@ -327,11 +382,12 @@ function filtered(undecidedOnly) {
     size: (a, b) => b.size - a.size, sizeAsc: (a, b) => a.size - b.size, rating: (a, b) => a.rating - b.rating,
     added: (a, b) => a.added.localeCompare(b.added), year: (a, b) => (a.year || 9999) - (b.year || 9999),
     title: (a, b) => a.title.localeCompare(b.title),
+    watched: (a, b) => Object.keys(watchers(b)).length - Object.keys(watchers(a)).length || b.size - a.size,
   }[v.sort];
   const seasonsToo = show === 'delete' || show === 'keep';  // marked seasons are listed on their own there
   return items.filter(i => (i.kind !== 'season' || seasonsToo) && (!v.source || (v.source === 'noarr') === !!i.noarr)
     && (!v.folder || i.folder === v.folder || (i.kind === 'season' && items.find(p => p.key === i.parent)?.folder === v.folder)) && (!v.kind || i.kind === v.kind || (i.kind === 'season' && v.kind === 'series')) && (!v.status || (i.kind === 'season' ? items.find(p => p.key === i.parent)?.status : i.status) === v.status)
-    && (!v.genre || i.genres.includes(v.genre))
+    && (!v.genre || i.genres.includes(v.genre)) && watchedOk(i, v.watched)
     && (!v.xgenre || !i.genres.includes(v.xgenre)) && i.rating >= +v.rating && i.rating <= +v.maxrating
     && (!v.yfrom || yearOf(i) >= +v.yfrom) && (!v.yto || (yearOf(i) && yearOf(i) <= +v.yto))
     && (show === 'all' || (show === 'none' ? !i.decision : i.decision === show))
@@ -342,7 +398,7 @@ function setView(v) { view = v; selected.clear(); page = 0; render(); }
 
 function render() {
   const st = {view, perPage}; FIELDS.forEach(f => st[f] = $(f).value);
-  const active = ['source', 'folder', 'status', 'kind', 'genre', 'xgenre', 'yfrom', 'yto', 'q'].filter(f => $(f).value).length
+  const active = ['source', 'folder', 'status', 'kind', 'genre', 'xgenre', 'watched', 'yfrom', 'yto', 'q'].filter(f => $(f).value).length
     + (+$('rating').value > 0) + (+$('maxrating').value < 99);
   $('filter-n').hidden = !active; $('filter-n').textContent = active;
   localStorage.setItem('erasarr-review', JSON.stringify(st));
@@ -372,7 +428,7 @@ function card(i) {
   return `<div class="swipe-card">${i.poster ? `<img src="${esc(i.poster)}" alt="">` : ''}
     <div class="stamp keep">KEEP</div><div class="stamp del">DELETE</div>
     <div class="info"><h3>${esc(i.title)} <span class="muted">${esc(i.year)}</span></h3>
-      <div class="meta">${i.noarr ? `<span class="warnb">${noArr(i)}</span>` : ''}<span>${i.kind === 'movie' ? 'Movie' : 'TV Show'}</span>${i.quality ? `<span>${esc(i.quality)}</span>` : ''}${STATUS[i.status] ? `<span class="st-${i.status}">${STATUS[i.status][0]}</span>` : ''}<span>★ ${i.rating || '–'}</span>${i.size ? `<span>${fmtSize(i.size)}</span>` : ''}${i.folder ? `<span>📁 ${esc(i.folder)}</span>` : ''}
+      <div class="meta">${i.noarr ? `<span class="warnb">${noArr(i)}</span>` : ''}<span>${i.kind === 'movie' ? 'Movie' : 'TV Show'}</span>${i.quality ? `<span>${esc(i.quality)}</span>` : ''}${STATUS[i.status] ? `<span class="st-${i.status}">${STATUS[i.status][0]}</span>` : ''}<span>★ ${i.rating || '–'}</span>${watchBadge(i)}${i.size ? `<span>${fmtSize(i.size)}</span>` : ''}${i.folder ? `<span>📁 ${esc(i.folder)}</span>` : ''}
         ${i.genres.slice(0, 3).map(g => `<span>${esc(g)}</span>`).join('')}</div>
       ${i.kind === 'series' && items.some(x => x.parent === i.key) ? '<div class="tap-hint">Tap for seasons</div>' : ''}
       <p>${esc(i.overview)}</p></div></div>`;
@@ -396,7 +452,8 @@ function renderDeck() {
 
 function drag(el, item) {
   let x0 = null, dx = 0;
-  el.onpointerdown = e => { if (busy) return; x0 = e.clientX; dx = 0; el.setPointerCapture(e.pointerId); el.style.transition = 'none'; };
+  // the watched badge is a click, not a swipe
+  el.onpointerdown = e => { if (busy || e.target.closest('.wbadge')) return; x0 = e.clientX; dx = 0; el.setPointerCapture(e.pointerId); el.style.transition = 'none'; };
   el.onpointermove = e => {
     if (x0 === null) return;
     dx = e.clientX - x0;
@@ -450,7 +507,7 @@ function openSeasons(el, item) {
   box.className = 'del-box';
   box.innerHTML = `<h4>${esc(item.title)}: seasons to delete</h4>`
     + items.filter(i => i.parent === item.key).map(sn => `<label class="season-pick"><input type="checkbox" value="${esc(sn.key)}">
-        <span>${esc(seasonLabel(sn))}</span>${sn.decision === 'keep' ? ' <span class="badge badge-green">kept</span>' : ''}</label>`).join('')
+        <span>${esc(seasonLabel(sn))}</span>${sn.decision === 'keep' ? ' <span class="badge badge-green">kept</span>' : ''} ${watchBadge(sn)}</label>`).join('')
     + `<div class="pick-btns"><button class="btn btn-danger sp-go">🗑 Delete selected</button><button class="btn btn-ghost sp-close">Close</button></div>
        <div style="font-size:11px;color:#aaa;">Files deleted, season unmonitored; the show stays in Sonarr.</div>`;
   el.appendChild(box);
@@ -663,7 +720,7 @@ function row(i) {
       ${i.poster ? `<img loading="lazy" src="${esc(i.poster)}" alt="">` : '<div class="noimg"></div>'}
       <div class="t"><b>${esc(i.title)}</b> <span class="muted">${esc(i.year)}</span>${i.quality ? ` <span class="badge badge-blue">${esc(i.quality)}</span>` : ''}
         ${nSeasons ? `<button class="exp" onclick="toggleSeasons(event, '${esc(i.key)}')">${expanded.has(i.key) ? '▾' : '▸'} ${nSeasons} season${nSeasons > 1 ? 's' : ''}</button>` : ''}
-        ${statusBadge(i)}${i.noarr ? ` <span class="badge badge-warn">${noArr(i)}</span>` : ''}
+        ${statusBadge(i)}${i.noarr ? ` <span class="badge badge-warn">${noArr(i)}</span>` : ''} ${watchBadge(i)}
         <div class="sub muted">${i.kind === 'season' ? i.files + ' episode files' : esc([i.folder, i.genres.join(', ')].filter(Boolean).join(' · '))}</div></div>
       <span class="c-kind">${KIND[i.kind]}</span><span class="c-rating">★ ${i.rating || '–'}</span>
       <span>${i.size ? fmtSize(i.size) : '–'}</span>
@@ -677,7 +734,7 @@ function tile(i) {
   return `<label class="tile ${selected.has(i.key) ? 'sel' : ''} d-${i.decision}" title="${esc(i.title)}">
       <input type="checkbox" data-key="${esc(i.key)}" ${selected.has(i.key) ? 'checked' : ''}>
       <div class="pimg">${poster ? `<img loading="lazy" src="${esc(poster)}" alt="">` : '<div class="noimg"></div>'}
-        ${i.quality ? `<span class="tq">${esc(i.quality)}</span>` : ''}</div>
+        ${i.quality ? `<span class="tq">${esc(i.quality)}</span>` : ''}<span class="tw">${watchBadge(i)}</span></div>
       <span class="tdec">${i.decision === 'delete' ? '<span class="badge badge-red">Delete</span>' : i.decision === 'keep' ? '<span class="badge badge-green">Keep</span>' : ''}</span>
       <div class="tt"><b>${esc(i.title)}</b><span class="muted">${esc([i.year, i.size ? fmtSize(i.size) : ''].filter(Boolean).join(' · '))}</span>
         <div class="more">★ ${i.rating || '–'} ${statusBadge(i)}${i.noarr ? ` <span class="badge badge-warn">${noArr(i)}</span>` : ''}</div></div>
@@ -705,13 +762,15 @@ async function load() {
     items = d.items.flatMap(i => [i, ...(i.seasons || []).map(s => ({...s, kind: 'season', parent: i.key,
       title: `${i.title} — ${s.n ? 'Season ' + s.n : 'Specials'}`, year: '', genres: i.genres, rating: i.rating,
       poster: '', overview: '', added: i.added}))]);
+    USERS = d.users || [];
+    $('watched-f').hidden = !USERS.length;  // no Jellyfin/Emby: nothing to filter by
     const genres = [...new Set(items.flatMap(i => i.genres))].sort();
     const folders = [...new Set(items.map(i => i.folder).filter(Boolean))].sort();
-    [['genre', genres], ['xgenre', genres], ['folder', folders]].forEach(([id, opts]) => {
+    [['genre', genres], ['xgenre', genres], ['folder', folders], ['watched', USERS, 4]].forEach(([id, opts, fixed = 1]) => {
       const sel = $(id), keep = sel.value || saved[id] || '';
-      sel.length = 1;
-      opts.forEach(g => sel.add(new Option(g, g)));
-      sel.value = opts.includes(keep) ? keep : '';
+      sel.length = fixed;  // the fixed options at the top stay
+      opts.forEach(g => sel.add(new Option(id === 'watched' ? 'User: ' + g : g, g)));
+      sel.value = opts.includes(keep) || [...sel.options].slice(0, fixed).some(o => o.value === keep) ? keep : '';
     });
     $('status').innerHTML = !d.sources
       ? '⚠ No library connected yet. Add and enable Radarr/Sonarr under <a href="/arr">Arr Apps</a>, or Jellyfin/Emby under <a href="/servers">Media Servers</a>, then come back.'
@@ -725,7 +784,7 @@ async function load() {
 
 saveStats();
 hint();
-FIELDS.forEach(f => { if (saved[f] !== undefined && !['genre', 'xgenre', 'folder'].includes(f)) $(f).value = saved[f]; });
+FIELDS.forEach(f => { if (saved[f] !== undefined && !['genre', 'xgenre', 'folder', 'watched'].includes(f)) $(f).value = saved[f]; });
 load();
 </script>
 {% endblock %}

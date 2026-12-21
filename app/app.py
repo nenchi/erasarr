@@ -4,6 +4,7 @@ Erasarr - Flask Web Application
 """
 
 import os
+import ctypes
 import base64
 import hashlib
 import re
@@ -41,7 +42,7 @@ logger = logging.getLogger("erasarr.web")
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 DB_FILE = os.path.join(DATA_DIR, "erasarr.db")
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
-APP_VERSION = "2.2.1"
+APP_VERSION = "2.3.0"
 
 os.makedirs(DATA_DIR, exist_ok=True)
 
@@ -1377,6 +1378,9 @@ def load_library(cfg: dict):
     with get_db() as conn:
         decided = dict(conn.execute("SELECT key, decision FROM decisions").fetchall())
     items, errors, known = [], [], set()  # known: ("imdb"|"tmdb"|"tvdb", id) of everything in Radarr/Sonarr
+    item_ids = []  # (item, its ids): to attach who watched it once the media servers are read
+    seen = {}      # ("imdb"|"tmdb"|"tvdb", id) → {user: set of watched episodes, or {"movie"}}
+    users = set()
     for kind, (cfg_key, client_cls, path) in ARR_KINDS.items():
         for inst in cfg.get(cfg_key, []):
             if not inst.get("enabled"):
@@ -1387,9 +1391,8 @@ def load_library(cfg: dict):
                 errors.append(f"{inst.get('name', kind)}: {e}")
                 continue
             for m in data:
-                for id_name in ("imdb", "tmdb", "tvdb"):
-                    if m.get(id_name + "Id"):
-                        known.add((id_name, str(m[id_name + "Id"])))
+                ids = {(id_name, str(m[id_name + "Id"])) for id_name in ("imdb", "tmdb", "tvdb") if m.get(id_name + "Id")}
+                known |= ids
                 size = m.get("sizeOnDisk") or (m.get("statistics") or {}).get("sizeOnDisk") or 0
                 if not size:
                     continue  # nothing on disk, nothing to clean up
@@ -1399,7 +1402,9 @@ def load_library(cfg: dict):
                 seasons = [{"key": f"{key}:s{s['seasonNumber']}", "n": s["seasonNumber"], "size": st["sizeOnDisk"],
                             "files": st.get("episodeFileCount", 0), "decision": decided.get(f"{key}:s{s['seasonNumber']}")}
                            for s in m.get("seasons") or [] if (st := s.get("statistics") or {}).get("sizeOnDisk")]
+                item_ids.append((len(items), ids))
                 items.append({
+                    "episodes": sum(sn["files"] for sn in seasons if sn["n"]),  # show total: specials left out, they're their own row
                     "key": key, "kind": kind, "title": m.get("title", ""), "year": m.get("year") or "",
                     "genres": m.get("genres") or [], "rating": round(rating or 0, 1), "size": size,
                     "poster": _poster(m.get("images")), "overview": (m.get("overview") or "")[:500],
@@ -1412,20 +1417,41 @@ def load_library(cfg: dict):
     for server in cfg.get("media_servers", []):
         if not server.get("enabled"):
             continue
+        client = media_client(server)
         try:
-            data = media_client(server).get_library()
+            data = client.get_library()
         except Exception as e:
             errors.append(f"{server.get('name', 'media server')}: {e}")
             continue
+        lib_ids = {m["Id"]: {(k.lower(), str(v)) for k, v in (m.get("ProviderIds") or {}).items() if v} for m in data}
+        # who watched what: one request per user, all time (ponytail: no cache, re-read on every library load)
+        try:
+            for u in client.get_users():
+                users.add(u["name"])
+                for w in client.get_watched_items(u["id"]):
+                    if w["type"] == "Movie":
+                        ids = lib_ids.get(w["item_id"]) or ({("imdb", w["imdb_id"])} if w["imdb_id"] else set())
+                        ep = "movie"
+                    elif not w.get("path"):
+                        continue  # "missing" placeholder of a deleted episode: no file, but the played mark can stay on it
+                    else:
+                        tvdb = w.get("series_tvdb_id")
+                        ids = lib_ids.get(w.get("series_id")) or ({("tvdb", str(tvdb))} if tvdb else set())
+                        ep = (w.get("season"), w.get("episode"))
+                    for i in ids:
+                        seen.setdefault(i, {}).setdefault(u["name"], set()).add(ep)
+        except Exception as e:
+            errors.append(f"{server.get('name', 'media server')}: watched: {e}")
         for m in data:
-            ids = {(k.lower(), str(v)) for k, v in (m.get("ProviderIds") or {}).items() if v}
+            ids = lib_ids[m["Id"]]
             if ids & known:
                 continue  # Radarr/Sonarr has it, or an earlier media server listed it (shared media folder): once is enough
             known |= ids
             kind = "movie" if m.get("Type") == "Movie" else "series"
             path = m.get("Path") or ""
             key = f"media:{server.get('id', '')}:{m['Id']}"
-            items.append({
+            item_ids.append((len(items), ids))
+            items.append({"episodes": 0,
                 "key": key, "kind": kind, "title": m.get("Name", ""), "year": m.get("ProductionYear") or "",
                 "genres": m.get("Genres") or [], "rating": round(m.get("CommunityRating") or 0, 1),
                 "size": sum(s.get("Size") or 0 for s in m.get("MediaSources") or []),  # series: unknown (0)
@@ -1437,7 +1463,16 @@ def load_library(cfg: dict):
                 # movie Path is the file (…/Movies/Title (Year)/file.mkv), series Path the show folder
                 "folder": os.path.dirname(os.path.dirname(path) if kind == "movie" else path.rstrip("/")),
             })
-    return items, errors
+    for n, ids in item_ids:
+        by_user = {}  # an item can be known by several ids (imdb + tmdb): count each episode once
+        for i in ids:
+            for user, eps in seen.get(i, {}).items():
+                by_user.setdefault(user, set()).update(eps)
+        # a show: regular episodes only (a watched special doesn't bring S1–Sx closer to done); a movie: {"movie"}
+        items[n]["watched"] = {u: c for u, e in sorted(by_user.items()) if (c := sum(1 for x in e if x == "movie" or x[0]))}
+        for sn in items[n]["seasons"]:  # per season: episodes of that season each user played
+            sn["watched"] = {u: c for u, e in sorted(by_user.items()) if (c := sum(1 for x in e if x[0] == sn["n"]))}
+    return items, errors, sorted(users, key=str.lower)
 
 @app.route("/api/poster/<server_id>/<item_id>")
 @login_required
@@ -1457,13 +1492,22 @@ def api_poster(server_id, item_id):
 def review():
     return render_template("review.html")
 
+# A library load (thousands of items, one request per media server user) leaves the process ~150 MB bigger: Python frees
+# the memory but glibc keeps it. malloc_trim hands it back to the system once the response is sent. Not glibc (musl): no-op.
+try:
+    _malloc_trim = ctypes.CDLL("libc.so.6").malloc_trim
+except (OSError, AttributeError):
+    _malloc_trim = lambda pad: 0
+
 @app.route("/api/library")
 @login_required
 def api_library():
     cfg = load_config()
-    items, errors = load_library(cfg)
+    items, errors, users = load_library(cfg)
     sources = sum(1 for k in ("radarr_instances", "sonarr_instances", "media_servers") for i in cfg.get(k, []) if i.get("enabled"))
-    return jsonify({"items": items, "errors": errors, "sources": sources})
+    resp = jsonify({"items": items, "errors": errors, "sources": sources, "users": users})
+    resp.call_on_close(lambda: _malloc_trim(0))
+    return resp
 
 @app.route("/api/decisions", methods=["POST"])
 @login_required
