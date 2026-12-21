@@ -256,6 +256,9 @@
       <div><div class="toggle-label">Confirm single deletions</div><div class="toggle-desc">Deleting several items always asks first; this asks for one item too</div></div>
       <label class="toggle-switch"><input type="checkbox" id="opt-confirm" onchange="saveOpts()"><span class="toggle-track"></span></label>
     </div>
+    <div class="opt-h">Decisions</div>
+    <button class="btn btn-ghost btn-sm" onclick="resetDecisions()">↺ Reset all decisions</button>
+    <span class="opt-note">Forgets every Keep and Delete mark (nothing is deleted): everything is undecided again.</span>
     <div class="opt-h">Library Review</div>
     <form method="POST" action="/settings" onsubmit="return confirm('Turn off Library Review? Your saved keep/delete decisions are deleted and it disappears from the menu. Turn it back on under Actions.')">
       <input type="hidden" name="action" value="save_review">
@@ -656,6 +659,13 @@ $('opt-countdown').checked = opts.countdown;
 function showOpts() {
   $('exclude-row').hidden = opts.mode !== 'remove';
   $('opts-btn').title = 'Delete options — now: ' + (opts.mode === 'remove' ? 'remove from Radarr/Sonarr' + (opts.exclude ? ' + import list exclusion' : '') : 'delete files + unmonitor');
+}
+async function resetDecisions() {
+  const list = items.filter(i => i.decision);
+  if (!list.length) return toast('No saved decisions', 'info');
+  if (!confirm(`Forget all ${list.length} Keep/Delete decisions? Nothing is deleted; they become undecided again.`)) return;
+  await decide(list, null);
+  toast(`${list.length} decisions reset`);
 }
 function closeOpts() { $('opts').classList.add('hidden'); }
 showOpts();
