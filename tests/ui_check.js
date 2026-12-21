@@ -5,7 +5,8 @@
 // minimal DOM stub: every element id resolves to a fake element; enough to run review.html's script
 const els = {};
 const mk = id => els[id] ||= { id, value: '', checked: false, hidden: false, disabled: false, textContent: '', innerHTML: '', dataset: {}, style: {},
-  length: 1, options: [], classList: { add(){}, remove(){}, toggle(){}, contains: () => true },
+  // selects: 1 fixed option on top, like the page's; setting length drops the rest
+  options: [], get length() { return 1 + this.options.length; }, set length(n) { this.options.length = Math.max(0, n - 1); }, classList: { add(){}, remove(){}, toggle(){}, contains: () => true },
   add(o) { this.options.push(o.value); }, appendChild(c) { (this.children ||= []).push(c); }, insertAdjacentHTML(){},
   get lastElementChild() { return mk('top'); }, querySelectorAll: () => [], setPointerCapture(){}, closest() { return this; }, firstChild: {}, querySelector() { return mk('q'); }, remove(){} };
 const defaults = { status: '', sort: 'size', show: 'none', rating: '0', maxrating: '99', q: '', kind: '', source: '', folder: '', genre: '', xgenre: '' };
@@ -23,8 +24,10 @@ const lib = { errors: [], items: [
     seasons: [{ key: 'series:n1:5:s1', n: 1, size: 4e9, files: 8, decision: null }, { key: 'series:n1:5:s2', n: 2, size: 6e9, files: 8, decision: null }] },
   { key: 'media:s1:x', kind: 'movie', title: 'Home Video', year: 2019, genres: [], rating: 0, size: 1e9, poster: '/api/poster/s1/x', overview: '', added: '', decision: null, seasons: [], noarr: true, instance: 'jf', folder: '/media/home' },
 ]};
+const libUrls = [], marks = {};
 global.fetch = async (url, o) => {
-  if (url === '/api/library') return { json: async () => JSON.parse(JSON.stringify(lib)) };
+  if (url.startsWith('/api/library')) { libUrls.push(url); return { json: async () => JSON.parse(JSON.stringify(lib)) }; }
+  if (url === '/api/decisions' && !o) return { json: async () => ({...marks}) };
   const body = JSON.parse(o.body); posts.push([url, body]);
   return { json: async () => url === '/api/review/delete' ? { ok: true, deleted: body.keys, failed: [] } : { ok: true } };
 };
@@ -34,9 +37,16 @@ if (/\{[{%#]/.test(js0)) { console.log('FAIL: Jinja syntax ({{ {% {#) inside the
 const assert = require('assert');
 async function reviewChecks() {
   eval(src.split('<script>')[1].split('</script>')[0] + `
-  ;globalThis.T = { filtered, setView, saveOpts, renderList, paging: (n, p) => { perPage = n; page = p; }, swipeDelete, fly, dropDeleted, stats, get items() { return items; }, opts, askDelete, bulk, selected, cancel: () => cancelDelete && cancelDelete(), get confirmed() { return confirmed; }, setUsers: u => USERS = u, openSeasons, swipeBtn, seasonPop, seasonPopAll, seasonPopClose, resetDecisions, toggleDecisions, setShow };`);
+  ;globalThis.T = { filtered, setView, saveOpts, renderList, paging: (n, p) => { perPage = n; page = p; }, swipeDelete, fly, dropDeleted, stats, get items() { return items; }, opts, askDelete, bulk, selected, cancel: () => cancelDelete && cancelDelete(), get confirmed() { return confirmed; }, setUsers: u => USERS = u, openSeasons, swipeBtn, seasonPop, seasonPopAll, seasonPopClose, resetDecisions, toggleDecisions, setShow, load };`);
   await new Promise(r => setImmediate(r));
   const t = T, keys = l => l.map(i => i.key);
+  // library loading: default once per login (saved library), ↻ Refresh / "Every time" read fresh; marks come from /api/decisions
+  assert.deepStrictEqual(libUrls, ['/api/library'], 'first load: saved library');
+  marks['movie:r1:2'] = 'keep'; await t.load(true);
+  assert.strictEqual(libUrls.at(-1), '/api/library?refresh=1', 'refresh reads fresh');
+  assert.strictEqual(t.items.find(i => i.key === 'movie:r1:2').decision, 'keep', 'current marks win over the saved library');
+  t.opts.reload = 'always'; await t.load(); assert.strictEqual(libUrls.at(-1), '/api/library?refresh=1', 'every time');
+  t.opts.reload = 'login'; delete marks['movie:r1:2']; await t.load();
   assert.deepStrictEqual(keys(t.filtered(true)), ['movie:r1:1', 'series:n1:5', 'movie:r1:2', 'media:s1:x'], 'deck: undecided, largest first, no seasons');
   els.genre.value = 'Animation'; assert.deepStrictEqual(keys(t.filtered(true)), ['movie:r1:2'], 'genre'); els.genre.value = '';
   els.xgenre.value = 'Animation'; assert.ok(!keys(t.filtered(true)).includes('movie:r1:2'), 'exclude genre'); els.xgenre.value = '';

@@ -12,7 +12,7 @@
 </div>
 <button class="btn btn-ghost btn-sm" id="dec-btn" onclick="toggleDecisions()" title="Undecided / marked / kept: show or hide the buttons">☑ Decisions</button>
 <button class="btn btn-ghost btn-sm" id="opts-btn" onclick="$('opts').classList.remove('hidden')" title="Delete options">⚙ Options</button>
-<button class="btn btn-ghost btn-sm" id="refresh-btn" onclick="load()" title="Reload from Radarr/Sonarr">↻ Refresh</button>
+<button class="btn btn-ghost btn-sm" id="refresh-btn" onclick="load(true)" title="Read Radarr, Sonarr and media servers again">↻ Refresh</button>
 {% endblock %}
 {% block extra_head %}
 <style>
@@ -260,6 +260,15 @@
     <div class="toggle-row">
       <div><div class="toggle-label">Confirm single deletions</div><div class="toggle-desc">Deleting several items always asks first; this asks for one item too</div></div>
       <label class="toggle-switch"><input type="checkbox" id="opt-confirm" onchange="saveOpts()"><span class="toggle-track"></span></label>
+    </div>
+    <div class="opt-h">Library loading</div>
+    <div class="mode-cards" onchange="saveOpts()">
+      <label class="mode-card"><input type="radio" name="reload" id="reload-login" value="login">
+        <b>Once per login</b><span class="tag">Default</span>
+        <span>Read once after you log in, then kept: opening the page is instant. ↻ Refresh reads it again; a delete or a change under Arr Apps / Media Servers does too.</span></label>
+      <label class="mode-card"><input type="radio" name="reload" id="reload-always" value="always">
+        <b>Every time</b>
+        <span>Read from Radarr, Sonarr and media servers each time the page opens: always current, slower on big libraries.</span></label>
     </div>
     <div class="opt-h">Decisions</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -665,12 +674,15 @@ function bulk(d) { const l = selItems(); if (l.length) { selected.clear(); decid
 const opts = JSON.parse(localStorage.getItem('erasarr-delete-opts') || '{"mode": "unmonitor", "exclude": false, "confirm": false}');
 function saveOpts() {
   opts.mode = $('mode-remove').checked ? 'remove' : 'unmonitor';
+  opts.reload = $('reload-always').checked ? 'always' : 'login';
   opts.exclude = $('del-exclude').checked; opts.confirm = $('opt-confirm').checked; opts.countdown = $('opt-countdown').checked;
   hint();
   showOpts();
   localStorage.setItem('erasarr-delete-opts', JSON.stringify(opts));
 }
 opts.countdown ??= true;  // older saved options had no such key: countdown on
+opts.reload ??= 'login';    // default: read once per login
+$('reload-' + opts.reload).checked = true;
 $('mode-' + opts.mode).checked = true; $('del-exclude').checked = opts.exclude; $('opt-confirm').checked = opts.confirm;
 $('opt-countdown').checked = opts.countdown;
 // the exclusion only exists for "remove"; the Options button's tooltip names the current mode
@@ -868,17 +880,23 @@ $('rows').onchange = e => {
 };
 $('all').onchange = e => { filtered(false).forEach(i => e.target.checked ? selected.add(i.key) : selected.delete(i.key)); renderList(); };
 
-async function load() {
+// force (↻ Refresh) or option "Every time": read Radarr/Sonarr/media servers again; else the server's saved library
+let loadedAt = 0;  // when the server read the library (s)
+const libraryAge = () => loadedAt ? `<span class="muted" style="font-size:12px;">Library read at ${new Date(loadedAt * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})} · ↻ Refresh reads it again</span>` : '';
+async function load(force) {
   $('status').textContent = '';
   loadingSince = Date.now();
   render();
   const tick = setInterval(() => loadingSince && render(), 1000);
   try {
-    const d = await (await fetch('/api/library')).json();
+    const d = await (await fetch('/api/library' + (force || opts.reload === 'always' ? '?refresh=1' : ''))).json();
+    const marks = await (await fetch('/api/decisions')).json();  // current marks: a saved library's may be old
     loadingSince = 0; clearInterval(tick);
     items = d.items.flatMap(i => [i, ...(i.seasons || []).map(s => ({...s, kind: 'season', parent: i.key,
       title: `${i.title} — ${s.n ? 'Season ' + s.n : 'Specials'}`, year: '', genres: i.genres, rating: i.rating,
       poster: '', overview: '', added: i.added}))]);
+    items.forEach(i => i.decision = marks[i.key] || null);
+    loadedAt = d.loaded_at;
     USERS = d.users || [];
     $('watched-f').hidden = !USERS.length;  // no Jellyfin/Emby: nothing to filter by
     const genres = [...new Set(items.flatMap(i => i.genres))].sort();
@@ -892,7 +910,7 @@ async function load() {
     $('status').innerHTML = !d.sources
       ? '⚠ No library connected yet. Add and enable Radarr/Sonarr under <a href="/arr">Arr Apps</a>, or Jellyfin/Emby under <a href="/servers">Media Servers</a>, then come back.'
       : d.errors.length ? '⚠ Could not read: ' + esc(d.errors.join(' · '))
-      : items.length ? '' : 'Connected, but no movies or shows with files on disk were found.';
+      : items.length ? libraryAge() : 'Connected, but no movies or shows with files on disk were found.';
     if (d.items.length) toast(`Library ready: ${d.items.filter(i => i.kind !== 'season').length} movies and shows`, 'info');
   } catch (e) { $('status').textContent = '⚠ Could not load the library: ' + e.message; }
   loadingSince = 0; clearInterval(tick);

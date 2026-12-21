@@ -666,6 +666,10 @@ def review():
     ok("media:s1:x1" in lib and lib["media:s1:x1"]["noarr"] and lib["media:s1:x1"]["folder"] == "/media/home"
        and not [k for k in lib if k.startswith("media:") and k != "media:s1:x1"], "library: Jellyfin movie not in Radarr listed, Matrix not twice")
     ok(json.loads(body)["errors"] == [], "library: no errors")
+    # read once, then kept (once per login): same library until ↻ Refresh (?refresh=1), a config change, a delete or a new login
+    at = json.loads(body)["loaded_at"]
+    ok(json.loads(call("/api/library")[1])["loaded_at"] == at, "library kept: second open serves the saved one")
+    ok(json.loads(call("/api/library?refresh=1")[1])["loaded_at"] > at, "library: refresh reads it again")
     call("/api/toggle-radarr", json_body={"id": "r1", "field": "review_only"})
     ok("movie:r1:1" in {i["key"] for i in json.loads(call("/api/library")[1])["items"]}, "review only: Radarr still in Library Review")
     call("/api/toggle-radarr", json_body={"id": "r1", "field": "review_only"})
@@ -682,22 +686,23 @@ def review():
     saved = radarr_movies[1]["ratings"], radarr_movies[2]["ratings"]
     radarr_movies[2]["ratings"] = {"imdb": {"value": 0, "votes": 0}, "tmdb": {"value": 6.6, "votes": 12}}
     radarr_movies[1]["ratings"] = {}
-    rated = {i["key"]: i["rating"] for i in json.loads(call("/api/library")[1])["items"]}
+    rated = {i["key"]: i["rating"] for i in json.loads(call("/api/library?refresh=1")[1])["items"]}
     radarr_movies[1]["ratings"], radarr_movies[2]["ratings"] = saved
     ok(rated["movie:r1:2"] == 6.6 and rated["movie:r1:1"] == 7.9, "library: rating IMDb 0 → TMDB, none in Radarr → Jellyfin's")
     item = lambda k: {"key": k, "title": lib[k]["title"]}
     ok(json.loads(call("/api/decisions", json_body={"decision": "delete", "items": [item("movie:r1:2")]})[1])["ok"], "mark for deletion")
     call("/api/decisions", json_body={"decision": "keep", "items": [item("movie:r1:1")]})
-    lib = {i["key"]: i for i in json.loads(call("/api/library")[1])["items"]}
-    ok(lib["movie:r1:2"]["decision"] == "delete" and lib["movie:r1:1"]["decision"] == "keep" and lib["movie:r1:3"]["decision"] is None,
-       "decisions remembered")
+    marks = json.loads(call("/api/decisions")[1])  # the page takes marks from here: the saved library's may be old
+    ok(marks.get("movie:r1:2") == "delete" and marks.get("movie:r1:1") == "keep" and "movie:r1:3" not in marks, "decisions remembered")
     ok(call("/api/decisions", json_body={"decision": "nuke", "items": []})[0] == 400, "unknown decision refused")
+    at = json.loads(call("/api/library")[1])["loaded_at"]  # the saved one, before the delete
     r = json.loads(call("/api/review/delete", json_body={"keys": ["movie:r1:2", "movie:zz:9"], "mode": "remove", "exclude": True})[1])
     ok(r["deleted"] == ["movie:r1:2"] and len(r["failed"]) == 1, "delete: one deleted, unknown instance reported as failed")
     ok(any(p.startswith("/api/v3/movie/2?") and "deleteFiles=true" in p and "addImportExclusion=true" in p for p in raw_deletes),
        "Radarr DELETE /movie/2 with deleteFiles + import exclusion")
     lib = {i["key"]: i for i in json.loads(call("/api/library")[1])["items"]}
-    ok(lib["movie:r1:2"]["decision"] is None, "deleted item's decision forgotten")
+    ok("movie:r1:2" not in json.loads(call("/api/decisions")[1]), "deleted item's decision forgotten")
+    ok(json.loads(call("/api/library")[1])["loaded_at"] > at, "delete: saved library dropped, read again")
 
     n = len(writes)
     radarr_movies[3]["monitored"] = True
