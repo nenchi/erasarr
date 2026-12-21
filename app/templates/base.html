@@ -387,17 +387,17 @@ details[open] > summary > span:last-child { transform: rotate(180deg); display: 
 .sidebar-backdrop.visible { display: block; }
 /* Collapsed (desktop): icon-only rail, the label shows as tooltip */
 @media (min-width: 769px) {
-  body.sidebar-collapsed .sidebar, body.sidebar-collapsed .main { --side-w: 60px; }
-  body.sidebar-collapsed .nav-text, body.sidebar-collapsed .sidebar-ver { display: none; }
-  body.sidebar-collapsed .nav-item { justify-content: center; padding: 12px 0; }
-  body.sidebar-collapsed .nav-label { font-size: 0; padding: 0; margin: 10px 14px; border-top: 1px solid var(--border); }
-  body.sidebar-collapsed .sidebar-footer { justify-content: center; padding: 8px 0; }
-  body.sidebar-collapsed .collapse-btn svg { transform: scaleX(-1); }
+  html.sidebar-collapsed .sidebar, html.sidebar-collapsed .main { --side-w: 60px; }
+  html.sidebar-collapsed .nav-text, html.sidebar-collapsed .sidebar-ver { display: none; }
+  html.sidebar-collapsed .nav-item { justify-content: center; padding: 12px 0; }
+  html.sidebar-collapsed .nav-label { font-size: 0; padding: 0; margin: 10px 14px; border-top: 1px solid var(--border); }
+  html.sidebar-collapsed .sidebar-footer { justify-content: center; padding: 8px 0; }
+  html.sidebar-collapsed .collapse-btn svg { transform: scaleX(-1); }
 }
 /* Theme button: sun in dark mode (switch to light), moon in light mode */
 #theme-btn svg { display: block; }
-.theme-moon, [data-theme="light"] .theme-sun { display: none; }
-[data-theme="light"] .theme-moon { display: block; }
+#theme-btn .theme-moon, [data-theme="light"] #theme-btn .theme-sun { display: none; }  /* #id: must beat the rule above */
+[data-theme="light"] #theme-btn .theme-moon { display: block; }
 
 /* App logos (Radarr, Sonarr, Jellyfin, Emby) on a white tile: the Radarr logo is dark, it would vanish on the dark theme */
 .app-icon { width: 22px; height: 22px; padding: 2px; background: #fff; border-radius: 5px; vertical-align: middle; flex-shrink: 0; }
@@ -459,6 +459,8 @@ details[open] > summary > span:last-child { transform: rotate(180deg); display: 
 // theme: your choice (sun/moon button) if you made one, else the device's light/dark setting, also when it changes
 var SYS_LIGHT = matchMedia('(prefers-color-scheme: light)');
 document.documentElement.setAttribute('data-theme', localStorage.getItem('erasarr-theme') || (SYS_LIGHT.matches ? 'light' : 'dark'));
+// collapsed sidebar: set before the page is drawn (on <html>), else it opens wide and slides shut on every page
+if (localStorage.getItem('erasarr-sidebar-collapsed') === 'true') document.documentElement.classList.add('sidebar-collapsed');
 SYS_LIGHT.addEventListener('change', function (e) {
   if (localStorage.getItem('erasarr-theme')) return;
   document.documentElement.setAttribute('data-theme', e.matches ? 'light' : 'dark');
@@ -561,11 +563,10 @@ function toggleSidebar() {
   if (window.innerWidth <= 768) {
     document.getElementById('sidebar-backdrop').classList.toggle('visible', document.body.classList.toggle('sidebar-open'));
   } else {
-    localStorage.setItem('erasarr-sidebar-collapsed', document.body.classList.toggle('sidebar-collapsed'));
+    localStorage.setItem('erasarr-sidebar-collapsed', document.documentElement.classList.toggle('sidebar-collapsed'));
   }
 }
 setThemeIcon();
-if (localStorage.getItem('erasarr-sidebar-collapsed') === 'true') document.body.classList.add('sidebar-collapsed');
 /* ── Config export/import, optionally password-encrypted in the browser (Web Crypto: AES-256-GCM, PBKDF2-SHA256).
    The server only ever sees plain JSON, as before; the password never leaves the browser. Web Crypto needs HTTPS/localhost. */
 const CFG_ITER = 600000;
