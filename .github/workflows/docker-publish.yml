@@ -120,12 +120,14 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          # latest applies to every build this workflow publishes (main pushes, v* tags and automatic
-          # releases), so a release also moves `latest` forward.
+          # latest applies to main pushes, v* tags and automatic releases, so a release also moves `latest`
+          # forward. A manual run on another branch (Run workflow → branch) publishes only `:<branch>`, to
+          # try a PR on a real install before merging: no latest, no release.
           tags: |
             type=semver,pattern={{version}}
             type=raw,value=${{ needs.release.outputs.version }},enable=${{ needs.release.outputs.version != '' }}
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
+            type=ref,event=branch,enable=${{ github.ref != 'refs/heads/main' }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
