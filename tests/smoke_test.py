@@ -18,11 +18,17 @@ Monitor, one dry run (changes nothing) then a live run:
   - Jellyfin only gets the Authorization header, Emby only X-Emby-Token
 CLI: cli.py --dry-run and a live run from the same database change nothing more.
 2FA (TOTP): enable with a code, login then asks for one, a used code can't be replayed; cli.py --disable-2fa resets it.
+  A wrong code says whether the device clock is off (and by how much) or it's another key.
+Passkeys (software authenticator, P-256): add needs the password; login without password; instead of the code on the
+  2FA page; a bad signature is refused; cli.py --disable-passkeys removes them.
+Single sign-on (fake OpenID Connect provider): an unlinked account is refused, linking needs the password, then login.
 Library Review: library from Radarr/Sonarr (only items with files), keep/delete decisions remembered, delete calls
   Radarr DELETE /movie/<id>?deleteFiles=true and forgets the decision.
 """
 import base64
+import hashlib
 import hmac
+import secrets
 import http.cookiejar
 import json
 import os
@@ -456,8 +462,11 @@ def two_factor():
     secret = re.search(r"<code[^>]*>([A-Z2-7]{32})</code>", body)[1]
     ok("<svg" in body and "otpauth" not in body, "2FA setup: QR code + manual key")
     call("/account", {"action": "2fa_enable", "code": "000000"})
-    ok("Invalid code" in call("/account")[1], "2FA: wrong code refused")
+    ok("Invalid code — not a code for this account" in call("/account")[1], "2FA: wrong code refused, says it's another key")
     step = int(time.time()) // 30
+    call("/account", {"action": "2fa_enable", "code": totp(secret, step - 5)})
+    ok(re.search(r"from 1[58]0 s ago: set your device&#39;s clock", call("/account")[1]),
+       "2FA: code from a clock 2.5 min late refused, says the clock is off")
     call("/account", {"action": "2fa_enable", "code": totp(secret, step)})
     ok("Two-factor authentication enabled" in call("/account")[1], "2FA enabled")
     call("/logout")
@@ -478,6 +487,163 @@ def two_factor():
         time.sleep(1)
     code, _, _ = call("/login/2fa", {"code": totp(secret, step + 2)})
     ok(code == 302 and call("/")[0] == 200, "2FA: logged in again")
+
+
+# ── Software passkey: P-256 ECDSA + the little CBOR WebAuthn needs, stdlib only ──
+P256 = 2**256 - 2**224 + 2**192 + 2**96 - 1
+N256 = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+G256 = (0x6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296,
+        0x4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5)
+
+
+def ec_add(a, b):
+    if a is None or b is None:
+        return a or b
+    if a[0] == b[0] and (a[1] + b[1]) % P256 == 0:
+        return None
+    m = (3 * a[0] * a[0] - 3) * pow(2 * a[1], -1, P256) if a == b else (b[1] - a[1]) * pow(b[0] - a[0], -1, P256)
+    x = (m * m - a[0] - b[0]) % P256
+    return x, (m * (a[0] - x) - a[1]) % P256
+
+
+def ec_mul(k, pt=G256):
+    out = None
+    while k:
+        if k & 1:
+            out = ec_add(out, pt)
+        pt, k = ec_add(pt, pt), k >> 1
+    return out
+
+
+def cbor(o):
+    def head(major, n):
+        for size, fmt in ((24, None), (256, ">B"), (65536, ">H"), (2**32, ">I")):
+            if n < size:
+                return bytes([major << 5 | n]) if fmt is None else bytes([major << 5 | {">B": 24, ">H": 25, ">I": 26}[fmt]]) + struct.pack(fmt, n)
+    if isinstance(o, int):
+        return head(0, o) if o >= 0 else head(1, -1 - o)
+    if isinstance(o, bytes):
+        return head(2, len(o)) + o
+    if isinstance(o, str):
+        return head(3, len(o.encode())) + o.encode()
+    return head(5, len(o)) + b"".join(cbor(k) + cbor(v) for k, v in o.items())
+
+
+def b64u(b):
+    return base64.urlsafe_b64encode(b).decode().rstrip("=")
+
+
+class SoftPasskey:
+    def __init__(self):
+        self.key, self.id, self.count = secrets.randbelow(N256 - 1) + 1, secrets.token_bytes(16), 0
+        self.rp_hash = hashlib.sha256(urllib.parse.urlsplit(BASE).hostname.encode()).digest()
+
+    def create(self, opts):
+        x, y = ec_mul(self.key)
+        cose = cbor({1: 2, 3: -7, -1: 1, -2: x.to_bytes(32, "big"), -3: y.to_bytes(32, "big")})
+        auth = self.rp_hash + bytes([0x45]) + struct.pack(">I", 0) + bytes(16) + struct.pack(">H", 16) + self.id + cose
+        client = json.dumps({"type": "webauthn.create", "challenge": opts["challenge"], "origin": BASE}).encode()
+        return {"id": b64u(self.id), "rawId": b64u(self.id), "type": "public-key", "clientExtensionResults": {},
+                "response": {"clientDataJSON": b64u(client), "attestationObject": b64u(cbor({"fmt": "none", "attStmt": {}, "authData": auth}))}}
+
+    def get(self, opts, tamper=False):
+        self.count += 1
+        auth = self.rp_hash + bytes([0x05]) + struct.pack(">I", self.count)
+        client = json.dumps({"type": "webauthn.get", "challenge": opts["challenge"], "origin": BASE}).encode()
+        z = int.from_bytes(hashlib.sha256(auth + hashlib.sha256(client).digest()).digest(), "big")
+        k = secrets.randbelow(N256 - 1) + 1
+        r = ec_mul(k)[0] % N256
+        s = pow(k, -1, N256) * (z + r * self.key) % N256 + (1 if tamper else 0)
+        der = b"".join(b"\x02" + bytes([len(v)]) + v for v in (n.to_bytes((n.bit_length() + 8) // 8, "big") for n in (r, s)))
+        return {"id": b64u(self.id), "rawId": b64u(self.id), "type": "public-key", "clientExtensionResults": {},
+                "response": {"clientDataJSON": b64u(client), "authenticatorData": b64u(auth),
+                             "signature": b64u(b"\x30" + bytes([len(der)]) + der)}}
+
+
+def passkey_login(pk, step="", tamper=False):
+    code, body, _ = call("/login/passkey/options" + step, json_body={})
+    code, body, _ = call("/login/passkey", json_body=pk.get(json.loads(body), tamper))
+    return code, json.loads(body)
+
+
+def passkeys():
+    pk = SoftPasskey()
+    ok(call("/account/passkey/options", json_body={"password": "wrong"})[0] == 403, "passkey: adding needs the password")
+    opts = json.loads(call("/account/passkey/options", json_body={"password": "smoke-pass-123"})[1])
+    code, _, _ = call("/account/passkey", json_body={"credential": pk.create(opts), "name": "Smoke key"})
+    ok(code == 200 and "Smoke key" in call("/account")[1], "passkey added, listed on Account")
+    call("/logout")
+    ok(passkey_login(pk, tamper=True)[0] == 400 and call("/")[0] == 302, "passkey: bad signature refused")
+    code, body = passkey_login(pk)
+    ok(code == 200 and body["redirect"].endswith("/") and call("/")[0] == 200, "passkey: login without password (2FA on)")
+    call("/logout")
+    call("/login", {"username": "admin", "password": "smoke-pass-123"})
+    ok("Use a passkey instead" in call("/login/2fa")[1], "2FA page offers the passkey")
+    code, body = passkey_login(pk, "?step=2fa")
+    ok(code == 200 and call("/")[0] == 200, "passkey instead of the 2FA code")
+    return pk
+
+
+sso_codes = {}  # code -> PKCE challenge
+
+
+class FakeOIDC(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def reply(self, data):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(data).encode())
+
+    def do_GET(self):
+        if self.path.endswith("/.well-known/openid-configuration"):
+            base = f"http://127.0.0.1:{self.server.server_address[1]}"
+            return self.reply({"authorization_endpoint": base + "/authorize", "token_endpoint": base + "/token",
+                               "userinfo_endpoint": base + "/userinfo"})
+        if self.path == "/userinfo" and self.headers.get("Authorization") == "Bearer smoke-access":
+            return self.reply({"sub": "smoke-sub", "preferred_username": "someone"})
+        self.send_response(401)
+        self.end_headers()
+
+    def do_POST(self):
+        f = dict(urllib.parse.parse_qsl(self.rfile.read(int(self.headers["Content-Length"])).decode()))
+        pkce = b64u(hashlib.sha256(f.get("code_verifier", "").encode()).digest())
+        if f.get("client_secret") == "smoke-secret" and sso_codes.pop(f.get("code"), None) == pkce:
+            return self.reply({"access_token": "smoke-access", "token_type": "Bearer"})
+        self.send_response(400)
+        self.end_headers()
+
+
+def sso_round(start, form=None):
+    """Login page / Account → provider → back. The fake provider 'logs in' at once. Returns the app's final answer."""
+    code, _, loc = call(start, form)
+    q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(loc).query))
+    if "code_challenge" not in q:
+        return code, "", loc
+    c = secrets.token_hex(8)
+    sso_codes[c] = q["code_challenge"]
+    return call(urllib.parse.urlsplit(q["redirect_uri"]).path + "?" + urllib.parse.urlencode({"code": c, "state": q["state"]}))
+
+
+def sso(provider, pk):
+    call("/account", {"action": "sso_save", "issuer": provider + "/application/o/erasarr/", "client_id": "erasarr",
+                      "client_secret": "smoke-secret", "name": "Fakeauth", "current_password": "smoke-pass-123"})
+    ok("Link Fakeauth account" in call("/account")[1], "SSO settings saved")
+    call("/logout")
+    ok("Sign in with Fakeauth" in call("/login")[1], "login page offers SSO")
+    code, _, loc = sso_round("/login/sso")
+    ok(code == 302 and loc.endswith("/login") and "not linked" in call("/login")[1], "SSO: unlinked account refused")
+    passkey_login(pk)  # 2FA is on: a password alone doesn't log in
+    code, _, loc = sso_round("/login/sso", {"current_password": "wrong"})
+    ok(code == 302 and "/application/o/" not in loc and "Current password is wrong" in call("/account")[1],
+       "SSO: linking needs the password")
+    sso_round("/login/sso", {"current_password": "smoke-pass-123"})
+    ok("Fakeauth account linked" in call("/account")[1], "SSO account linked")
+    call("/logout")
+    code, _, loc = sso_round("/login/sso")
+    ok(code == 302 and call("/")[0] == 200, "SSO login (2FA on: the provider does its own)")
 
 
 def review():
@@ -545,7 +711,7 @@ def review_toggle():
        "review off deleted the saved decisions")
 
 
-def cli():
+def cli(pk):
     if not CLI:
         return print("skip CLI (set CLI=... to test cli.py)")
     n = len(writes)
@@ -563,6 +729,11 @@ def cli():
     call("/logout")
     code, _, loc = call("/login", {"username": "admin", "password": "smoke-pass-123"})
     ok(code == 302 and not loc.endswith("/2fa"), "after --disable-2fa: password login only")
+    r = subprocess.run(CLI + ["--disable-passkeys", "admin"], capture_output=True, text=True, timeout=60)
+    ok(r.returncode == 0 and "1 passkey(s) removed" in r.stdout, "cli.py --disable-passkeys")
+    call("/logout")
+    ok(passkey_login(pk)[0] == 400, "after --disable-passkeys: passkey refused")
+    call("/login", {"username": "admin", "password": "smoke-pass-123"})
 
 
 def main():
@@ -570,6 +741,8 @@ def main():
     wait_for_app()
     web_basics()
     two_factor()
+    pk = passkeys()
+    sso(serve(FakeOIDC), pk)
     monitor(config(*servers))
     # Library Review is off until turned on: not in the menu, page redirects, API refused
     ok('href="/review"' not in call("/")[1] and call("/review")[2].endswith("/settings") and call("/api/library")[0] == 404,
@@ -577,7 +750,7 @@ def main():
     call("/settings", {"action": "save_review", "review_enabled": "1"})
     review()
     review_toggle()
-    cli()
+    cli(pk)
     code, _, _ = call("/logout")
     ok(code == 302 and call("/")[0] == 302 and call("/api/state")[0] == 302, "logout")
     print("smoke test passed")

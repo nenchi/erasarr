@@ -5,7 +5,8 @@ Usage:
   python cli.py                  # Normal run
   python cli.py --dry-run        # Preview only, no changes
   python cli.py --data /path     # Custom data directory
-  python cli.py --disable-2fa admin   # Lost the authenticator device: turn 2FA off for that user
+  python cli.py --disable-2fa admin       # Lost the authenticator device: turn 2FA off for that user
+  python cli.py --disable-passkeys admin  # Lost a passkey device: remove all passkeys of that user
 """
 
 import argparse
@@ -32,6 +33,7 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="Preview actions without making changes")
     parser.add_argument("--data", default=DATA_DIR, help="Path to data directory")
     parser.add_argument("--disable-2fa", metavar="USER", help="Turn off two-factor login for USER and exit")
+    parser.add_argument("--disable-passkeys", metavar="USER", help="Remove all passkeys of USER and exit")
     parser.add_argument("--state", default=None, help="Path to state.json (default: <data>/state.json)")
     args = parser.parse_args()
     # Resolve after parsing so --state follows a custom --data instead of the
@@ -39,12 +41,22 @@ def main():
     state_file = args.state or os.path.join(args.data, "state.json")
 
     db_file = os.path.join(args.data, "erasarr.db")
-    if args.disable_2fa:
+    if args.disable_2fa and args.disable_passkeys and args.disable_2fa != args.disable_passkeys:
+        parser.error("--disable-2fa and --disable-passkeys must name the same user")
+    user = args.disable_2fa or args.disable_passkeys
+    if user:
         if not os.path.exists(db_file):
             sys.exit(f"ERROR: Database not found at {db_file}")
         with sqlite3.connect(db_file) as conn:
-            n = conn.execute("UPDATE users SET totp_secret = NULL WHERE username = ?", (args.disable_2fa,)).rowcount
-        print(f"2FA disabled for {args.disable_2fa}" if n else f"ERROR: no user {args.disable_2fa}")
+            n = conn.execute("SELECT COUNT(*) FROM users WHERE username = ?", (user,)).fetchone()[0]
+            if n and args.disable_2fa:
+                conn.execute("UPDATE users SET totp_secret = NULL WHERE username = ?", (user,))
+                print(f"2FA disabled for {user}")
+            if n and args.disable_passkeys:  # table exists once the web UI ran 2.2.0+
+                k = conn.execute("DELETE FROM passkeys WHERE username = ?", (user,)).rowcount
+                print(f"{k} passkey(s) removed for {user}")
+        if not n:
+            print(f"ERROR: no user {user}")
         sys.exit(0 if n else 1)
 
     cfg = load_config_from_db(db_file)

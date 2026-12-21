@@ -34,7 +34,7 @@ No Trakt.tv required. Reads watch history directly from your media server.
      deletes the saved decisions.
    - Try it on sample data: `docker compose -f docker-compose.demo.yml up --build -d` (fake Radarr, Sonarr,
      Jellyfin and Emby).
-9. Optional **two-factor login** (TOTP, any authenticator app) under *Account & 2FA*
+9. Optional **two-factor login** (TOTP, any authenticator app), **passkeys** (login without password, or instead of the code) and **single sign-on** (OpenID Connect: Authentik, Keycloak, Authelia…) under *Account & 2FA*
 10. **Config export/import with optional password**: the export (it holds your API keys) can be encrypted in the
    browser (AES-256-GCM, PBKDF2-SHA256 600k); import detects an encrypted file and asks for the password. Needs HTTPS.
 11. **Web UI in the Sonarr/Radarr style**: light and dark theme, desktop and phone layouts.
@@ -91,7 +91,7 @@ python cli.py --data /custom/path   # custom data directory
 2. **Arr Apps** → Add Radarr and/or as many Sonarr instances as you need
 3. **Actions** → Create actions that define what happens when media is watched
 4. **Schedule** → Choose manual, interval, cron, or monthly
-5. **Account & 2FA** → change your password, turn on two-factor login
+5. **Account & 2FA** → change your password, turn on two-factor login, add passkeys, set up single sign-on
 6. **Library Review** → optional: turn it on under Actions to clean up by hand when you need space
 
 ### Actions
@@ -186,7 +186,7 @@ erasarr/
 ├── app/
 │   ├── app.py              # Flask web application
 │   ├── monitor.py          # Core monitoring logic
-│   ├── cli.py              # Command-line interface (also --disable-2fa)
+│   ├── cli.py              # Command-line interface (also --disable-2fa, --disable-passkeys)
 │   ├── requirements.txt
 │   ├── static/             # logo, app icons
 │   └── templates/          # dashboard, review (Library Review), servers, arr, settings (Actions),
@@ -209,6 +209,8 @@ Sonarr servers:
 
 - web UI: first-user registration, login/logout, every page, config import/export
 - two-factor login: setup with QR code, wrong and replayed codes refused, password alone not enough; `--disable-2fa`
+- passkeys (software authenticator): adding needs the password, login without password, instead of the 2FA code, bad signature refused; `--disable-passkeys`
+- single sign-on (fake OpenID Connect provider): unlinked account refused, linking needs the password, then login
 - Library Review: library from Radarr, Sonarr and Jellyfin/Emby (ratings, seasons, show status, posters), saved
   decisions, both delete modes (with import list exclusion), single seasons, items only on a media server
 - a dry run changes nothing; then a live run with four rules:
@@ -278,6 +280,14 @@ Add SSL via Let's Encrypt / Certbot.
 
 **Lost your 2FA device?**
 - `docker exec erasarr python cli.py --data /data --disable-2fa <user>`, then log in with your password
+
+**Lost a passkey device?**
+- `docker exec erasarr python cli.py --data /data --disable-passkeys <user>` removes all passkeys of that user
+
+**Passkeys and single sign-on behind a reverse proxy**
+- The proxy must send `X-Forwarded-Proto` (Traefik, Caddy and nginx proxy manager do) and use HTTPS: browsers allow passkeys only there (or on `localhost`)
+- A passkey works only on the address it was added on: using Erasarr at two addresses means one passkey per address
+- Single sign-on: create an OAuth2/OpenID client (confidential) at your provider with the redirect URL shown under *Account & 2FA* (`https://<your address>/login/sso/callback`), enter issuer URL, client ID and secret, then *Link* your account once. Erasarr's 2FA is not asked on that path: the provider does its own
 
 **Want to reprocess something?**
 - Clear state from the Dashboard (resets all tracking)

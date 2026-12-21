@@ -12,4 +12,8 @@
   </div>
   <button class="btn btn-primary" type="submit">Login</button>
 </form>
+<div class="pk-block" hidden style="margin-top:10px;"><button class="btn btn-ghost" data-passkey="login">Sign in with a passkey</button></div>
+{% if sso_name %}<a class="btn btn-ghost" style="margin-top:10px;" href="{{ url_for('sso_start') }}">Sign in with {{ sso_name }}</a>{% endif %}
+<div id="pk-error" class="flash flash-error" style="margin:14px 0 0;" hidden></div>
+<script src="{{ url_for('static', filename='passkey.js') }}"></script>
 {% endblock %}
