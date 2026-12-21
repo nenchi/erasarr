@@ -43,7 +43,7 @@ logger = logging.getLogger("erasarr.web")
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 DB_FILE = os.path.join(DATA_DIR, "erasarr.db")
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
-APP_VERSION = "2.3.5"
+APP_VERSION = "2.3.6"
 
 os.makedirs(DATA_DIR, exist_ok=True)
 
@@ -374,6 +374,17 @@ def save_config(cfg: dict):
             (data,)
         )
         conn.commit()
+    drop_library_cache()  # Arr Apps / Media Servers changed (or any setting): read the library again
+
+# Library Review keeps its last library on disk (no RAM): served again until ↻ Refresh, login/logout, a delete
+# or a config change. One file: single-user app.
+LIBRARY_CACHE = os.path.join(DATA_DIR, ".library-cache.json")
+
+def drop_library_cache():
+    try:
+        os.remove(LIBRARY_CACHE)
+    except FileNotFoundError:
+        pass
 
 def load_run_log() -> list:
     with get_db() as conn:
@@ -511,6 +522,7 @@ def _finish_login(user: dict):
     for k in ("pw:", "2fa:"):  # logged in: earlier wrong tries no longer count toward a lockout
         _fails.pop(k + user["username"], None)
     session.clear()
+    drop_library_cache()  # a new login reads the library fresh
     session["logged_in"] = True
     session["username"] = user["username"]
     if user["must_change"]:
@@ -733,6 +745,7 @@ def sso_callback():
 @app.route("/logout")
 def logout():
     session.clear()
+    drop_library_cache()
     return redirect(url_for("login"))
 
 @app.route("/account", methods=["GET", "POST"])
@@ -1510,7 +1523,7 @@ def _library_file(cfg: dict) -> str:
     sources = sum(1 for k in ("radarr_instances", "sonarr_instances", "media_servers") for i in cfg.get(k, []) if i.get("enabled"))
     fd, path = tempfile.mkstemp(prefix=".library-", suffix=".json", dir=DATA_DIR)
     with os.fdopen(fd, "w") as f:
-        json.dump({"items": items, "errors": errors, "sources": sources, "users": users}, f)
+        json.dump({"items": items, "errors": errors, "sources": sources, "users": users, "loaded_at": time.time()}, f)
     return path
 
 def _in_child(fn, *args):
@@ -1542,18 +1555,28 @@ def _in_child(fn, *args):
 @app.route("/api/library")
 @login_required
 def api_library():
+    """?refresh=1: read Radarr/Sonarr/media servers again; else the saved library if there is one.
+    Decisions in it may be old: the page takes them from GET /api/decisions."""
+    if not request.args.get("refresh"):
+        try:
+            return send_file(open(LIBRARY_CACHE, "rb"), mimetype="application/json", max_age=0)
+        except FileNotFoundError:
+            pass
     try:
         path = _in_child(_library_file, load_config())
     except RuntimeError as e:
         logger.error("Library Review: %s", e)
         return jsonify({"items": [], "errors": [str(e)], "sources": 1, "users": []})
     f = open(path, "rb")
-    os.unlink(path)  # gone from disk now; the open file stays readable until the response is sent
+    os.replace(path, LIBRARY_CACHE)  # the open file stays readable even if the cache is dropped meanwhile
     return send_file(f, mimetype="application/json", max_age=0)
 
-@app.route("/api/decisions", methods=["POST"])
+@app.route("/api/decisions", methods=["GET", "POST"])
 @login_required
 def api_decisions():
+    if request.method == "GET":  # key → keep/delete: always current, the saved library's may be old
+        with get_db() as conn:
+            return jsonify(dict(conn.execute("SELECT key, decision FROM decisions").fetchall()))
     """{items: [{key, title}], decision: "keep" | "delete" | null (forget)}"""
     data = request.get_json(silent=True) or {}
     decision, items = data.get("decision"), data.get("items") or []
@@ -1607,6 +1630,8 @@ def api_review_delete():
         deleted.append(key)
     with get_db() as conn:
         conn.executemany("DELETE FROM decisions WHERE key = ? OR key LIKE ? || ':s%'", [(k, k) for k in deleted])
+    if deleted:
+        drop_library_cache()  # else a reload would list what's gone
         conn.commit()
     return jsonify({"ok": not failed, "deleted": deleted, "failed": failed})
 
