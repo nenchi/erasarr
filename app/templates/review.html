@@ -192,7 +192,7 @@
     <option value="year">Oldest release first</option><option value="watched">Most watched first</option><option value="title">Title</option></select></label>
   <label class="list-only">Show <select class="form-select" id="show">
     <option value="none">Undecided</option><option value="delete">Marked for deletion</option>
-    <option value="keep">Kept</option><option value="all">All</option></select></label>
+    <option value="keep">Kept</option><option value="decided">Decided (Keep + Delete)</option><option value="all">All</option></select></label>
   <label class="list-only">Search <input class="form-input" id="q" type="search" oninput="selected.clear(); page = 0; render()"></label>
 </div>
 </details>
@@ -256,6 +256,12 @@
       <div><div class="toggle-label">Confirm single deletions</div><div class="toggle-desc">Deleting several items always asks first; this asks for one item too</div></div>
       <label class="toggle-switch"><input type="checkbox" id="opt-confirm" onchange="saveOpts()"><span class="toggle-track"></span></label>
     </div>
+    <div class="opt-h">Decisions</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-ghost btn-sm" onclick="closeOpts(); $('show').value = 'decided'; setView('list')">☰ Show saved decisions</button>
+      <button class="btn btn-ghost btn-sm" onclick="resetDecisions()">↺ Reset all decisions</button>
+    </div>
+    <div class="opt-note">Show: everything kept or marked, as a list: select items, then ↺ Forget or ✕ Mark delete. Reset: forgets every mark at once (nothing is deleted).</div>
     <div class="opt-h">Library Review</div>
     <form method="POST" action="/settings" onsubmit="return confirm('Turn off Library Review? Your saved keep/delete decisions are deleted and it disappears from the menu. Turn it back on under Actions.')">
       <input type="hidden" name="action" value="save_review">
@@ -406,13 +412,13 @@ function filtered(undecidedOnly) {
     title: (a, b) => a.title.localeCompare(b.title),
     watched: (a, b) => Object.keys(watchers(b)).length - Object.keys(watchers(a)).length || b.size - a.size,
   }[v.sort];
-  const seasonsToo = show === 'delete' || show === 'keep';  // marked seasons are listed on their own there
+  const seasonsToo = show === 'delete' || show === 'keep' || show === 'decided';  // marked seasons are listed on their own there
   return items.filter(i => (i.kind !== 'season' || seasonsToo) && (!v.source || (v.source === 'noarr') === !!i.noarr)
     && (!v.folder || i.folder === v.folder || (i.kind === 'season' && items.find(p => p.key === i.parent)?.folder === v.folder)) && (!v.kind || i.kind === v.kind || (i.kind === 'season' && v.kind === 'series')) && (!v.status || (i.kind === 'season' ? items.find(p => p.key === i.parent)?.status : i.status) === v.status)
     && (!v.genre || i.genres.includes(v.genre)) && watchedOk(i, v.watched)
     && (!v.xgenre || !i.genres.includes(v.xgenre)) && i.rating >= +v.rating && (v.maxrating === 'none' ? !i.rating : +v.maxrating >= 99 || (i.rating > 0 && i.rating <= +v.maxrating))  /* no rating (0) isn't a low rating */
     && (!v.yfrom || yearOf(i) >= +v.yfrom) && (!v.yto || (yearOf(i) && yearOf(i) <= +v.yto))
-    && (show === 'all' || (show === 'none' ? !i.decision : i.decision === show))
+    && (show === 'all' || (show === 'none' ? !i.decision : show === 'decided' ? !!i.decision : i.decision === show))
     && (undecidedOnly || !q || i.title.toLowerCase().includes(q))).sort(cmp);
 }
 
@@ -656,6 +662,13 @@ $('opt-countdown').checked = opts.countdown;
 function showOpts() {
   $('exclude-row').hidden = opts.mode !== 'remove';
   $('opts-btn').title = 'Delete options — now: ' + (opts.mode === 'remove' ? 'remove from Radarr/Sonarr' + (opts.exclude ? ' + import list exclusion' : '') : 'delete files + unmonitor');
+}
+async function resetDecisions() {
+  const list = items.filter(i => i.decision);
+  if (!list.length) return toast('No saved decisions', 'info');
+  if (!confirm(`Forget all ${list.length} Keep/Delete decisions? Nothing is deleted; they become undecided again.`)) return;
+  await decide(list, null);
+  toast(`${list.length} decisions reset`);
 }
 function closeOpts() { $('opts').classList.add('hidden'); }
 showOpts();

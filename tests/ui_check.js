@@ -34,7 +34,7 @@ if (/\{[{%#]/.test(js0)) { console.log('FAIL: Jinja syntax ({{ {% {#) inside the
 const assert = require('assert');
 async function reviewChecks() {
   eval(src.split('<script>')[1].split('</script>')[0] + `
-  ;globalThis.T = { filtered, setView, saveOpts, renderList, paging: (n, p) => { perPage = n; page = p; }, swipeDelete, fly, dropDeleted, stats, get items() { return items; }, opts, askDelete, bulk, selected, cancel: () => cancelDelete && cancelDelete(), get confirmed() { return confirmed; }, setUsers: u => USERS = u, openSeasons, swipeBtn, seasonPop, seasonPopAll, seasonPopClose };`);
+  ;globalThis.T = { filtered, setView, saveOpts, renderList, paging: (n, p) => { perPage = n; page = p; }, swipeDelete, fly, dropDeleted, stats, get items() { return items; }, opts, askDelete, bulk, selected, cancel: () => cancelDelete && cancelDelete(), get confirmed() { return confirmed; }, setUsers: u => USERS = u, openSeasons, swipeBtn, seasonPop, seasonPopAll, seasonPopClose, resetDecisions };`);
   await new Promise(r => setImmediate(r));
   const t = T, keys = l => l.map(i => i.key);
   assert.deepStrictEqual(keys(t.filtered(true)), ['movie:r1:1', 'series:n1:5', 'movie:r1:2', 'media:s1:x'], 'deck: undecided, largest first, no seasons');
@@ -136,6 +136,16 @@ async function reviewChecks() {
   mk('maxrating').value = '3'; assert.deepStrictEqual(keys(t.filtered(true)), ['movie:q:1'], 'max rating: unrated left out');
   mk('maxrating').value = 'none'; assert.deepStrictEqual(keys(t.filtered(true)), ['movie:q:2'], 'max rating "No rating": only unrated');
   mk('maxrating').value = '99'; assert.strictEqual(t.filtered(true).length, 2, 'max rating Any: unrated listed');
+  // Options → Reset all decisions: every decided item (seasons too) back to undecided, one request
+  global.confirm = () => true;
+  t.items.length = 0;
+  t.items.push({ key: 'movie:z:1', kind: 'movie', title: 'Z1', genres: [], rating: 5, size: 1, added: '', decision: 'keep' },
+               { key: 'series:z:2:s1', parent: 'series:z:2', kind: 'season', title: 'Z2 — Season 1', genres: [], rating: 5, size: 1, added: '', decision: 'delete' },
+               { key: 'movie:z:3', kind: 'movie', title: 'Z3', genres: [], size: 1 });
+  mk('show').value = 'decided'; assert.deepStrictEqual(keys(t.filtered(false)).sort(), ['movie:z:1', 'series:z:2:s1'], 'show decided: kept + marked, seasons too'); mk('show').value = 'none';
+  const nr = posts.length; await t.resetDecisions();
+  assert.ok(t.items.every(i => !i.decision) && posts.length === nr + 1 && posts.at(-1)[1].decision === null
+    && posts.at(-1)[1].items.length === 2, 'reset all decisions');
   // watched filter: someone / nobody / everyone finished / one user; a show counts as finished at all its episodes
   t.setUsers(['anna', 'ivo']);
   t.items.length = 0;
