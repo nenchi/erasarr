@@ -43,7 +43,7 @@ logger = logging.getLogger("erasarr.web")
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 DB_FILE = os.path.join(DATA_DIR, "erasarr.db")
 STATE_FILE = os.path.join(DATA_DIR, "state.json")
-APP_VERSION = "2.3.6"
+APP_VERSION = "2.3.7"
 
 os.makedirs(DATA_DIR, exist_ok=True)
 
