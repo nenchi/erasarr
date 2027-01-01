@@ -3,7 +3,7 @@
   "extends": ["config:recommended"],
   "labels": ["dependencies"],
   "platformAutomerge": false,
-  "dependencyDashboard": false,
+  "dependencyDashboard": {"enabled": false},
   "description": "Updates come on Tuesdays in one PR, merged once its tests are green: one patch release a week. Security alerts come at once.",
   "schedule": ["* * * * 2"],
   "packageRules": [
